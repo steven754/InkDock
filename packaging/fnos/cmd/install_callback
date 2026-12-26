@@ -1,0 +1,5 @@
+#!/bin/bash
+# 无安装密码：仅飞牛管理员经统一网关进入。清理旧版遗留明文密码文件。
+mkdir -p "${TRIM_PKGVAR}"
+rm -f "${TRIM_PKGVAR}/initial_admin_password" "${TRIM_PKGVAR}/reset_admin_password"
+exit 0

@@ -1,0 +1,27 @@
+[
+  {
+    "stepTitle": "卸载墨舱",
+    "items": [
+      {
+        "type": "radio",
+        "field": "wizard_delete_data",
+        "label": "应用数据处理",
+        "initValue": "keep",
+        "options": [
+          {
+            "label": "保留数据（审计日志与仓库凭据保留，重装可恢复；Docker 容器/镜像不受影响）",
+            "value": "keep"
+          },
+          {
+            "label": "删除数据（删除审计日志与仓库凭据，不可恢复；Docker 容器/镜像不受影响）",
+            "value": "delete"
+          }
+        ]
+      },
+      {
+        "type": "tips",
+        "helpText": "默认保留数据。选择删除数据将清除审计日志与仓库凭据，无法恢复；Docker 里的容器和镜像不会被删除。"
+      }
+    ]
+  }
+]

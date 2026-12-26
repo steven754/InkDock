@@ -1,0 +1,12 @@
+appname               = inkdock
+version               = 0.2.6
+display_name          = 墨舱
+desc                  = Docker 全功能管理台，手机与电脑同一完整界面。<br><br><b>功能</b>：总览（版本/计数/磁盘占用）、容器（镜像更新两步模型：镜像有新版本先拉取、镜像已更新未应用按镜像 ID 判定并重建应用，一键升级分步执行保留原配置失败回滚、创建、启停重启暂停删除改名、实时 CPU/内存、详情、实时日志、终端 exec、编辑重建、提交为镜像、导出）、镜像（检查更新/拉取更新/未应用容器提示、拉取/搜索/构建/导入导出/打标签/推送/历史/清理）、Compose 项目分组整组启停与 YAML 部署（粘贴、从电脑上传或从 NAS 内置文件浏览器选择 .yml/.yaml，.env 同样双来源，做变量替换与 env_file 注入；NAS 选择只读、限 yaml/env 与大小）、镜像仓库凭据、系统清理、卷与网络管理、Docker 事件与操作审计日志。<br><b>打开方式</b>：点桌面「墨舱」图标在飞牛窗口内打开，经飞牛统一网关同源访问；手机端打开同样完整。<br><b>运行方式</b>：非 root，以应用包用户运行、通过 docker 组访问 Docker Socket。NAS 文件选择只能读取包用户有权限的目录。<br><b>权限与安全</b>：通过 Docker Socket 管理容器，等同整机最高权限，因此<b>仅飞牛管理员账号可进入</b>，普通用户会被拒绝；删除类操作需二次确认；所有写操作记录审计日志。<br><b>使用前提</b>：Docker 服务需已启动。<br><b>登录说明</b>：无需设置或输入应用密码，<b>仅飞牛管理员</b>可经统一网关进入；普通用户看不到桌面入口，直接访问也会被拒绝（403）。<br><b>网络</b>：原生应用经飞牛统一网关访问，不监听任何 TCP 端口。<br><b>系统要求</b>：飞牛 fnOS 1.1.3100 及以上（统一网关要求）。<br><b>卸载</b>：卸载向导可选择保留数据（默认）或删除审计日志与仓库凭据；Docker 容器/镜像不受卸载影响。
+platform              = x86
+os_min_version        = 1.1.3100
+source                = thirdparty
+maintainer            = steven
+maintainer_url        = https://github.com/steven754/InkDock
+distributor           = steven
+desktop_uidir         = ui
+desktop_applaunchname = inkdock.Application

@@ -1,0 +1,1 @@
+{".url": {"inkdock.Application": {"title": "墨舱", "icon": "images/icon_{0}.png", "type": "iframe", "protocol": "", "gatewayPrefix": "/app/inkdock", "gatewaySocket": "app.sock", "url": "/app/inkdock", "allUsers": false, "control": {"accessPerm": "readonly"}}}}

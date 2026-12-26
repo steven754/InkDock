@@ -1,0 +1,99 @@
+#!/bin/bash
+# 墨舱 InkDock：飞牛原生应用，只走统一网关 Unix socket，不监听任何 TCP 端口。
+
+LOG_FILE="${TRIM_PKGVAR}/info.log"
+PID_FILE="${TRIM_PKGVAR}/app.pid"
+DATA_DIR="${TRIM_PKGVAR}/data"
+BIN="${TRIM_APPDEST}/inkdock"
+
+mkdir -p "${TRIM_PKGVAR}" "${DATA_DIR}" 2>/dev/null
+# 日志文件不可写时兜底到 /tmp，保证启动诊断有处可写
+if ! ( >>"${LOG_FILE}" ) 2>/dev/null; then
+    LOG_FILE="/tmp/inkdock-info.log"
+fi
+
+log_msg() {
+    echo "$(date '+%Y-%m-%d %H:%M:%S') - $1" >> "${LOG_FILE}" 2>/dev/null
+}
+
+check_process() {
+    [ -n "$1" ] && kill -0 "$1" 2>/dev/null
+}
+
+status() {
+    if [ -f "${PID_FILE}" ]; then
+        pid=$(head -n 1 "${PID_FILE}" | tr -d '[:space:]')
+        if check_process "${pid}"; then
+            return 0
+        fi
+        rm -f "${PID_FILE}"
+    fi
+    return 1
+}
+
+start_process() {
+    if status; then
+        return 0
+    fi
+    log_msg "Starting InkDock (gateway unix socket only, no TCP port) ..."
+    if [ ! -f "${BIN}" ]; then
+        log_msg "ERROR: binary not found: ${BIN}"
+        [ -n "${TRIM_TEMP_LOGFILE:-}" ] && echo "墨舱启动失败：程序文件缺失（${BIN}），请重新安装。" >> "${TRIM_TEMP_LOGFILE}"
+        return 1
+    fi
+    chmod +x "${BIN}" 2>/dev/null
+    rm -f "${TRIM_APPDEST}/app.sock" "${TRIM_PKGVAR}/initial_admin_password" "${TRIM_PKGVAR}/reset_admin_password"
+    INK_DATA="${DATA_DIR}" \
+    INK_SOCKET="${TRIM_APPDEST}/app.sock" \
+        "${BIN}" >> "${LOG_FILE}" 2>&1 &
+    pid=$!
+    printf "%s" "${pid}" > "${PID_FILE}"
+    # 验活：2 秒内进程死了就把原因写给用户看（TRIM_TEMP_LOGFILE），不误报成功
+    sleep 2
+    if ! check_process "${pid}"; then
+        log_msg "ERROR: InkDock exited within 2s, see log above"
+        [ -n "${TRIM_TEMP_LOGFILE:-}" ] && echo "墨舱启动后异常退出，详细诊断在应用日志 info.log（数据目录 ${TRIM_PKGVAR}）。常见原因：Docker 服务未启动或 docker.sock 权限不足。" >> "${TRIM_TEMP_LOGFILE}"
+        rm -f "${PID_FILE}"
+        return 1
+    fi
+    log_msg "InkDock started, pid=${pid}"
+    return 0
+}
+
+stop_process() {
+    log_msg "Stopping InkDock ..."
+    if [ -r "${PID_FILE}" ]; then
+        pid=$(head -n 1 "${PID_FILE}" | tr -d '[:space:]')
+        if check_process "${pid}"; then
+            kill -TERM "${pid}" >> "${LOG_FILE}" 2>&1
+            count=0
+            while check_process "${pid}" && [ $count -lt 10 ]; do
+                sleep 1
+                count=$((count + 1))
+            done
+            check_process "${pid}" && kill -KILL "${pid}" 2>/dev/null
+        fi
+        rm -f "${PID_FILE}"
+    fi
+    rm -f "${TRIM_APPDEST}/app.sock"
+    return 0
+}
+
+case $1 in
+start)
+    start_process
+    ;;
+stop)
+    stop_process
+    ;;
+status)
+    if status; then
+        exit 0
+    else
+        exit 3
+    fi
+    ;;
+*)
+    exit 1
+    ;;
+esac
