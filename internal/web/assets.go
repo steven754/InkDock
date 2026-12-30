@@ -73,6 +73,9 @@ td.c-state{white-space:normal;line-height:1.9}
 .dot{width:8px;height:8px;border-radius:50%;flex:none;display:inline-block}
 .dot.run{background:#22b45e;box-shadow:0 0 0 3px rgba(34,180,94,.16)}
 .dot.stop{background:#b9c6d4}.dot.pause{background:#f5a623}.dot.bad{background:var(--red)}
+.dot.inuse{background:var(--blue);box-shadow:0 0 0 3px rgba(47,124,246,.16)}.dot.unused{background:#c3cedb}
+.usedline{display:inline-flex;align-items:center;gap:5px}.usedline .dot{width:7px;height:7px}
+a.golink{color:var(--amber);font-weight:600;cursor:pointer;text-decoration:none}a.golink:hover{text-decoration:underline}
 .mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px}
 .mut{color:var(--mut)}.small{font-size:12px}
 .msg{background:var(--greenbg);border:1px solid #b9e4c9;color:#146c3a;padding:11px 15px;border-radius:12px;margin-bottom:13px;line-height:1.7}
@@ -105,6 +108,13 @@ tbody tr:hover{background:#f5f9ff}
 tbody tr:last-child td{border-bottom:none}
 tbody tr.hasnotapp{box-shadow:inset 3px 0 0 var(--blue)}
 tbody tr.hasupd{box-shadow:inset 3px 0 0 var(--orange)}
+tbody tr.upgrading td{background:transparent}
+.tag.upgrading{background:var(--orange);color:#fff}
+.tag.applying{background:var(--blue);color:#fff}
+tbody tr.upgrading .acts .ibtn{opacity:.35;pointer-events:none}
+tbody tr.upgrading .acts .ibtn.upd{opacity:1;color:var(--orange)}
+tbody tr.upgrading .acts .ibtn.upd svg{animation:upgspin 1s linear infinite}
+@keyframes upgspin{to{transform:rotate(360deg)}}
 .cellmain{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cellsub{font-size:11.5px;color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:1px}
 .ports{display:flex;flex-wrap:wrap;align-items:center;gap:4px;max-width:100%}td.c-ports{white-space:normal;height:auto;padding-top:6px;padding-bottom:6px}.ports .pt{white-space:nowrap;flex:none;display:inline-block;background:var(--bluebg);color:var(--blue2);border-radius:7px;padding:2px 8px;font-size:11.5px;margin-right:4px;font-family:ui-monospace,Menlo,monospace}
@@ -190,19 +200,25 @@ pre.log{background:#101826;color:#cfe3d4;padding:14px;border-radius:12px;height:
 @media (max-width:820px){
  .side{display:none}
  .main{padding:16px 14px 96px}
+ .phead{gap:8px}
  .phead h1{font-size:21px}
- .phead .btn.ghost{display:none}
+ .phead .sub{flex-basis:100%;order:3}
+ .phead .sp{display:none}
+ .phead .btn{padding:8px 12px;font-size:13px}
  .cb-full{display:none}.cb-plus{display:inline;font-size:19px;line-height:1}
  .createbtn{width:40px;height:40px;padding:0;border-radius:12px}
  .toolbar input{order:-1;flex-basis:100%;max-width:none!important}
- .toolbar.hasupd-t #checkbtn,.toolbar.hasupd-t .upall{display:none}
- .updbanner{display:flex;align-items:center;gap:12px;background:linear-gradient(135deg,#fff3e2,#ffe9cf);border:1px solid #ffd9ae;border-radius:15px;padding:13px 15px;margin-bottom:12px}
+ .updbanner{display:flex;align-items:center;flex-wrap:wrap;gap:10px;background:linear-gradient(135deg,#fff3e2,#ffe9cf);border:1px solid #ffd9ae;border-radius:15px;padding:13px 15px;margin-bottom:12px}
  .updbanner b{font-size:14.5px;display:block}
  .updbanner span{font-size:12px;color:#9a6a35}
  .updbanner .btn{margin-left:auto}
  .f2{grid-template-columns:1fr}
  .stats{grid-template-columns:repeat(2,1fr)}
- .hero{padding:16px}
+ .stat{padding:12px 14px}
+ .stat b{font-size:22px}
+ .hero{padding:16px;gap:14px}
+ .hero .ring{width:78px;height:78px}
+ a.golink{display:inline-block;padding:2px 0}
  .tblwrap{background:transparent;border:none;box-shadow:none;overflow:visible}
  table,tbody,tr,td{display:block;width:100%}
  thead{display:none}
@@ -210,10 +226,10 @@ pre.log{background:#101826;color:#cfe3d4;padding:14px;border-radius:12px;height:
  tbody tr.hasnotapp{box-shadow:inset 3px 0 0 var(--blue),var(--shadow)}
  tbody tr.hasupd{box-shadow:inset 3px 0 0 var(--orange),var(--shadow)}
  tbody td{border:none;padding:2px 0;height:auto;white-space:normal;overflow:visible}
- td.c-name{padding-right:104px}
- td.c-name .cellsub{display:none}
- td.c-name .cellmain{display:flex;align-items:center;gap:2px}
- td.c-name .cname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+ td.c-name{padding-right:100px}
+ td .cellsub{display:block;white-space:normal;overflow:visible;text-overflow:clip;line-height:1.55;margin-top:3px;word-break:break-all}
+ td.c-name .cellmain{display:flex;align-items:center;flex-wrap:wrap;gap:2px 6px}
+ td.c-name .cname{flex:1 1 auto;min-width:0;white-space:normal;word-break:break-all;line-height:1.4}
  td.c-name .mstate{flex:none}
  .ibtn.mhide{display:none}
  td.c-acts{position:absolute;top:10px;right:8px;width:auto;padding:0}
@@ -268,7 +284,8 @@ check:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="
 var PAGES=[["overview","总览","概览"],["containers","容器","资源"],["images","镜像",""],["compose","Compose",""],["volumes","卷",""],["networks","网络",""],["events","事件 / 审计","系统"],["settings","设置",""]];
 var cur="overview",detail=null,detailTab="info",logTimer=null,execSess=null,execOffset=0,execTimer=null;
 var contCache=[];
-var updateMap={},imgUpdateMap={},updateChecked=false,lastCheckAt="",checkPolling=false,cacheLoaded={},contFilter="all",contQuery="";
+var updateMap={},imgUpdateMap={},lastCheckAt="",cacheLoaded={},contFilter="all",contQuery="";
+var imgCheckKnown=false,ovNotApp=null; /* 总览两数是否有数据：没数据才显示 -，查完为 0 就显示 0 */
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
 function api(path,opts){return fetch(BASE+path,opts).then(function(r){
   if(!r.ok){return r.text().then(function(t){var m=t;try{m=JSON.parse(t).error||t}catch(e){}throw new Error(m||("HTTP "+r.status))})}
@@ -280,27 +297,54 @@ function dtShort(ts){if(!ts)return "-";var d=new Date(ts*1000),p=function(x){ret
   return p(d.getMonth()+1)+"-"+p(d.getDate())+" "+p(d.getHours())+":"+p(d.getMinutes())}
 function stateInfo(s){return {running:["运行中","ok","run"],exited:["已停止","","stop"],paused:["已暂停","pause","pause"],created:["已创建","","stop"],restarting:["重启中","pause","pause"],dead:["异常","bad","bad"],removing:["删除中","bad","bad"]}[s]||[s,"","stop"]}
 function stateTag(s){var i=stateInfo(s);return '<span class="tag '+i[1]+'"><span class="dot '+i[2]+'"></span>'+esc(i[0])+"</span>"}
-/* 升级的是镜像、容器是应用镜像，两种待处理状态：
-   imageUpdate=镜像有新版本（先拉取）；notApplied=镜像已更新但容器未应用（重建应用）。
-   notApplied 容器列表接口直接给出，不必先检查更新。 */
+/* 镜像更新与容器更新严格分开：
+   imageUpdate=镜像有新版本，只在镜像页检查/拉取，容器页仅凭镜像检查缓存提示；
+   notApplied=本地镜像已更新但容器未应用，只在容器页重建应用，容器列表接口直接给出。 */
+function imgRefKey(ref){
+  ref=String(ref||"").trim();
+  if(!ref||ref.indexOf("sha256:")===0||ref.indexOf("<none>")===0)return "";
+  ref=ref.replace(/^(docker\.io|index\.docker\.io|registry-1\.docker\.io)\//,"").replace(/^library\//,"");
+  var at=ref.indexOf("@");if(at>=0)ref=ref.slice(0,at);
+  if(ref.lastIndexOf(":")<=ref.lastIndexOf("/"))ref+=":latest";
+  return ref;
+}
+function imgUpdFor(ref){var k=imgRefKey(ref);return k?imgUpdateMap[k]:undefined}
+function setImgUpdates(list){
+  imgUpdateMap={};
+  if(list&&list.length)imgCheckKnown=true;
+  (list||[]).forEach(function(u){
+    [u.image,u.name].forEach(function(r){var k=imgRefKey(r);if(k)imgUpdateMap[k]=u});
+  });
+}
 function contState(c){var u=updateMap[c.Id]||{};
-  return {imageUpdate:!!u.imageUpdate,notApplied:!!(u.notApplied||c.notApplied),
-    containerImageId:u.containerImageId||c.containerImageId||"",tagImageId:u.tagImageId||c.tagImageId||"",u:u}}
-function updCount(){var n=0;contCache.forEach(function(c){var st=contState(c);if(st.imageUpdate||st.notApplied)n++});
-  if(!contCache.length)n=Object.keys(updateMap).filter(function(k){return updateMap[k].imageUpdate||updateMap[k].notApplied}).length;
+  var iu=imgUpdFor(c.imageDisplay||c.Image)||{};
+  return {imageUpdate:!!iu.imageUpdate,notApplied:!!(u.notApplied||c.notApplied),
+    containerImageId:u.containerImageId||c.containerImageId||"",tagImageId:u.tagImageId||c.tagImageId||"",u:iu}}
+/* 镜像有更新数（按镜像去重，来自镜像检查缓存） */
+function imgUpdCount(){var seen={},n=0;
+  Object.keys(imgUpdateMap).forEach(function(k){var u=imgUpdateMap[k];
+    if(u.imageUpdate&&!seen[u.name||k]){seen[u.name||k]=1;n++}});
   return n}
+/* 容器未应用数（本地 ID 对比；优先容器缓存，其次总览接口给的数，最后容器检查缓存） */
+function notAppCount(){var n=0;
+  if(contCache.length){contCache.forEach(function(c){if(contState(c).notApplied)n++});return n}
+  if(ovNotApp!=null)return ovNotApp;
+  return Object.keys(updateMap).filter(function(k){return updateMap[k].notApplied}).length}
+function notAppKnown(){return contCache.length>0||ovNotApp!=null||Object.keys(updateMap).length>0}
 function nav(){
   var h="",lastGrp=null;
   PAGES.forEach(function(p){
     if(p[2]&&p[2]!==lastGrp){h+='<div class="grp">'+p[2]+"</div>";lastGrp=p[2]}
-    var bdg=(p[0]==="containers"&&updCount())?'<span class="bdg">'+updCount()+"</span>":"";
+    var bn=p[0]==="containers"?notAppCount():(p[0]==="images"?imgUpdCount():0);
+    var bdg=bn?'<span class="bdg">'+bn+"</span>":"";
     h+='<a class="'+(cur===p[0]?"on":"")+'" onclick="go(\''+p[0]+'\')">'+ICONS[p[0]]+p[1]+bdg+"</a>";
   });
   document.getElementById("sidenav").innerHTML=h;
   var bn=[["overview","总览"],["containers","容器"],["images","镜像"],["compose","Compose"],["more","更多"]];
   document.getElementById("bottomnav").innerHTML=bn.map(function(p){
     var on=cur===p[0]||(p[0]==="more"&&["volumes","networks","events","settings"].indexOf(cur)>=0);
-    var bdg=(p[0]==="containers"&&updCount())?'<span class="bdg">'+updCount()+"</span>":"";
+    var bn=p[0]==="containers"?notAppCount():(p[0]==="images"?imgUpdCount():0);
+    var bdg=bn?'<span class="bdg">'+bn+"</span>":"";
     var ic=p[0]==="more"?ICONS.more:ICONS[p[0]];
     return '<a class="'+(on?"on":"")+'" onclick="'+(p[0]==="more"?"moreSheet(event)":"go('"+p[0]+"')")+'">'+ic+p[1]+bdg+"</a>";
   }).join("");
@@ -340,6 +384,18 @@ function showModal(html,wide){
   document.getElementById("modalroot").innerHTML='<div class="overlay" onclick="if(event.target===this)closeModal()"><div class="modal'+(wide?" wide":"")+'"><button class="x" onclick="closeModal()">×</button>'+html+"</div></div>";
 }
 function closeModal(){document.getElementById("modalroot").innerHTML=""}
+/* 页内确认弹窗（不用原生 confirm：样式统一，自动化/穿透环境也不会被自动取消） */
+var confirmResolve=null;
+function confirmDlg(title,body,okText){
+  return new Promise(function(resolve){
+    confirmResolve=resolve;
+    showModal("<h2>"+esc(title)+"</h2><p class='mut' style='line-height:1.9;white-space:pre-line'>"+esc(body)+"</p>"+
+    "<div class='row' style='justify-content:flex-end;margin-top:16px'>"+
+    "<button class='btn ghost' onclick='confirmDone(false)'>取消</button>"+
+    "<button class='btn' onclick='confirmDone(true)'>"+esc(okText||"确定")+"</button></div>");
+  });
+}
+function confirmDone(ok){closeModal();if(confirmResolve){var r=confirmResolve;confirmResolve=null;r(ok)}}
 /* 行内展开：详情插在当前行下方，页面不跳动 */
 function expandUnder(key,html){
   var old=document.querySelector('tr.expand-row[data-key="'+key+'"]');
@@ -362,7 +418,9 @@ function lines(id){return document.getElementById(id).value.split("\n").map(func
 function val(id){return document.getElementById(id).value.trim()}
 /* ---- 总览 ---- */
 function pgOverview(){
+  loadCheckCache("images");loadCheckCache("containers");
   api("/api/overview").then(function(d){
+    if(typeof d.notApplied==="number")ovNotApp=d.notApplied;
     var i=d.info||{},df=d.df||{};
     var imgSize=0,contSize=0,volSize=0,cacheSize=0;
     (df.Images||[]).forEach(function(x){imgSize+=x.Size||0});
@@ -380,12 +438,13 @@ function pgOverview(){
     '<div class="hero"><div class="ring" style="background:conic-gradient(#22b45e '+runPct+'%,#e1e9f3 0)"><i><b>'+(i.ContainersRunning||0)+"/"+(i.Containers||0)+"</b><span>运行中容器</span></i></div>"+
     '<div style="flex:1;min-width:220px"><h2>Docker 引擎正常</h2><div class="mut">已暂停 '+(i.ContainersPaused||0)+" · 已停止 "+(i.ContainersStopped||0)+" · CPU "+(i.NCPU||"-")+" 核 · 内存 "+size(i.MemTotal)+"</div>"+
     '<div class="mut small" style="margin-top:4px">操作者 '+esc(d.actor)+" · Socket <span class=mono>"+esc(d.socket)+"</span></div></div>"+
-    '<div class="row"><button class="btn amber" onclick="go(\'containers\');setTimeout(checkUpdates,350)">检查镜像更新</button>'+
+    '<div class="row"><button class="btn amber" onclick="go(\'images\');setTimeout(checkImageUpdates,600)">检查镜像更新</button>'+
     '<button class="btn ghost" onclick="pruneAsk(\'system\')">系统清理</button></div></div>'+
     '<div class="stats">'+
     stat(i.Containers||0,"容器","containers","containers")+stat(i.Images||0,"镜像","images","images")+
     stat(d.volumes,"卷","volumes","volumes")+stat(d.networks,"网络","networks","networks")+
-    stat(updCount()||"-","镜像待处理容器","containers","up")+"</div>"+
+    statId("ov-imgupd",imgCheckKnown?imgUpdCount():"-","镜像有更新","images","up")+
+    statId("ov-notapp",notAppKnown()?notAppCount():"-","容器未应用新镜像","containers","check")+"</div>"+
     '<div class="card"><h2>磁盘占用（合计 '+size(total)+'）</h2>'+
     diskRow("镜像",imgSize)+diskRow("容器可写层",contSize,"linear-gradient(90deg,#ffa03d,#f07d0a)")+
     diskRow("卷",volSize,"linear-gradient(90deg,#9a7ac0,#7a5aa0)")+diskRow("构建缓存",cacheSize,"linear-gradient(90deg,#a8b8c8,#8496ab)")+
@@ -399,6 +458,15 @@ function pgOverview(){
 }
 function stat(v,l,page,icon){
   return '<div class="stat" onclick="go(\''+page+'\')"><span class="ic">'+ICONS[icon]+'</span><b>'+esc(v)+"</b><span>"+esc(l)+"</span></div>";
+}
+function statId(id,v,l,page,icon){
+  return '<div class="stat" onclick="go(\''+page+'\')"><span class="ic">'+ICONS[icon]+'</span><b id="'+id+'">'+esc(v)+"</b><span>"+esc(l)+"</span></div>";
+}
+/* 总览两个待处理数分开：镜像有更新（镜像检查缓存）/ 容器未应用（本地对比缓存） */
+function updateOverviewCounts(){
+  var a=document.getElementById("ov-imgupd"),b=document.getElementById("ov-notapp");
+  if(a)a.textContent=imgCheckKnown?imgUpdCount():"-";
+  if(b)b.textContent=notAppKnown()?notAppCount():"-";
 }
 function pruneAsk(kind){
   var names={containers:"所有已停止的容器",images:"所有未被容器使用的镜像",networks:"所有未用网络",build:"构建缓存",volumes:"所有未被容器使用的卷（卷内数据将丢失！）",system:"停止的容器 + 未用镜像 + 未用网络 + 构建缓存（不含卷）"};
@@ -432,7 +500,7 @@ function pgContainers(){
   }).catch(fail);
 }
 function drawContainers(){
-  loadCheckCache("containers");
+  loadCheckCache("images");
   var list=contCache;
   var counts={all:list.length,running:0,stopped:0,update:0,imgUpd:0,notApp:0};
   list.forEach(function(c){
@@ -453,16 +521,16 @@ function drawContainers(){
   var chip=function(k,l){return '<button class="chip'+(contFilter===k?" on":"")+'" onclick="contFilter=\''+k+'\';drawContainers()">'+l+'<span class="n">'+counts[k]+"</span></button>"};
   var rows=shown.map(function(c){return contRow(c)}).join("");
   document.getElementById("app").innerHTML=
-  phead("容器","共 "+list.length+" 个 · 运行中 "+counts.running+(counts.imgUpd?" · 镜像有更新 "+counts.imgUpd:"")+(counts.notApp?" · 未应用新镜像 "+counts.notApp:""),
+  phead("容器","共 "+list.length+" 个 · 运行中 "+counts.running+(counts.imgUpd?" · 镜像有新版 "+counts.imgUpd+"（去镜像页拉取）":"")+(counts.notApp?" · 未应用新镜像 "+counts.notApp:""),
     '<button class="btn ghost" onclick="render()">刷新</button><button class="btn teal createbtn" onclick="createContModal()"><span class="cb-full">+ 创建容器</span><span class="cb-plus">+</span></button>')+
-  '<div class="toolbar'+(counts.update?" hasupd-t":"")+'"><div class="chips">'+chip("all","全部")+chip("running","运行中")+chip("stopped","已停止")+chip("update","有更新")+"</div>"+
+  '<div class="toolbar'+(counts.update?" hasupd-t":"")+'"><div class="chips">'+chip("all","全部")+chip("running","运行中")+chip("stopped","已停止")+chip("update","待处理")+"</div>"+
   '<input placeholder="搜索名称 / 镜像 / 项目" value="'+esc(contQuery)+'" oninput="contQuery=this.value;drawContainers()" style="flex:1;min-width:150px;max-width:300px">'+
   '<span class="sp"></span>'+
-  '<button class="btn amberlight" id="checkbtn" onclick="checkUpdates()">检查镜像更新'+(lastCheckAt?'（上次 '+lastCheckAt.slice(11,16)+'）':"")+'</button>'+
-  (counts.imgUpd?'<button class="btn amber upall" onclick="upgradeAll()">全部升级（'+counts.imgUpd+"）</button>":"")+
-  (counts.notApp&&!counts.imgUpd?'<button class="btn upall" onclick="applyAll()">全部应用（'+counts.notApp+"）</button>":"")+"</div>"+
-  (counts.update?'<div class="updbanner"><div><b>'+(counts.imgUpd?counts.imgUpd+" 个镜像有新版本":"")+(counts.imgUpd&&counts.notApp?" · ":"")+(counts.notApp?counts.notApp+" 个容器未应用新镜像":"")+'</b><span>升级分两步：先拉取新镜像，再重建容器应用；保留原配置，失败自动回滚</span></div>'+
-    (counts.imgUpd?'<button class="btn amber" onclick="upgradeAll()">全部升级</button>':'<button class="btn" onclick="applyAll()">全部应用</button>')+"</div>":"")+
+  (counts.imgUpd?'<button class="btn amberlight" onclick="go(\'images\')">镜像有新版，去镜像页拉取</button>':"")+
+  (counts.notApp?'<button class="btn upall" onclick="applyAll()">全部应用（'+counts.notApp+"）</button>":"")+"</div>"+
+  (counts.update?'<div class="updbanner"><div><b>'+(counts.imgUpd?counts.imgUpd+" 个镜像有新版本":"")+(counts.imgUpd&&counts.notApp?" · ":"")+(counts.notApp?counts.notApp+" 个容器未应用新镜像":"")+'</b><span>更新分两步、两页分开做：第 1 步在镜像页检查并拉取新镜像；第 2 步回容器页应用新镜像（重建容器，保留原配置，失败自动回滚）</span></div>'+
+    (counts.imgUpd?'<button class="btn amber" onclick="go(\'images\')">去镜像页拉取</button>':"")+
+    (counts.notApp?'<button class="btn" onclick="applyAll()">全部应用</button>':"")+"</div>":"")+
   (shown.length?
     '<div class="tblwrap"><table class="cont-table"><colgroup><col><col style="width:152px"><col><col style="width:168px"><col style="width:140px"><col style="width:114px"><col style="width:224px"></colgroup>'+
     "<thead><tr><th>名称</th><th>状态</th><th>镜像</th><th>端口</th><th>资源</th><th>创建</th><th style='text-align:right'>操作</th></tr></thead><tbody>"+rows+"</tbody></table></div>"
@@ -484,32 +552,31 @@ function contRow(c){
         '<div class="resline"><span style="width:52px" title="'+size(c.stats.memUsage)+" / "+size(c.stats.memLimit)+'">内存 '+mem.toFixed(0)+'%</span><span class="bar"><i class="'+cls(mem)+'" style="width:'+Math.min(100,mem)+'%"></i></span></div>';
   }
   var sub=c.project?esc(c.project)+(c.service?" / "+esc(c.service):""):"";
-  var acts='<div class="acts">';
-  if(hasUpd)acts+='<button class="ibtn upd" title="一键升级：拉取新镜像并应用到容器" onclick="upgradeOne(\''+c.Id+"','"+esc(c.name)+"','"+esc(ref)+"')\">"+ICONS.up+"</button>";
-  else if(notApp)acts+='<button class="ibtn apply" title="应用新镜像：按原配置重建容器" onclick="applyOne(\''+c.Id+"','"+esc(c.name)+"')\">"+ICONS.check+"</button>";
+  var acts='<div class="acts">';var dis=upgState[c.Id]?' disabled':'';
+  if(notApp)acts+='<button class="ibtn apply" title="应用新镜像：按原配置重建容器（只重建，不拉取）\"'+dis+' onclick="applyOne(\''+c.Id+"','"+esc(c.name)+"')\">"+ICONS.check+"</button>";
   if(c.State==="running"){
-    acts+='<button class="ibtn" title="重启" onclick="contAct(\''+c.Id+"','restart','"+esc(c.name)+"')\">"+ICONS.restart+"</button>";
-    acts+='<button class="ibtn mhide" title="停止" onclick="contAct(\''+c.Id+"','stop','"+esc(c.name)+"')\">"+ICONS.stop+"</button>";
+    acts+='<button class="ibtn" title="重启\"'+dis+' onclick="contAct(\''+c.Id+"','restart','"+esc(c.name)+"')\">"+ICONS.restart+"</button>";
+    acts+='<button class="ibtn mhide" title="停止\"'+dis+' onclick="contAct(\''+c.Id+"','stop','"+esc(c.name)+"')\">"+ICONS.stop+"</button>";
   }else if(c.State==="paused"){
-    acts+='<button class="ibtn" title="恢复" onclick="contAct(\''+c.Id+"','unpause','"+esc(c.name)+"')\">"+ICONS.play+"</button>";
+    acts+='<button class="ibtn" title="恢复\"'+dis+' onclick="contAct(\''+c.Id+"','unpause','"+esc(c.name)+"')\">"+ICONS.play+"</button>";
   }else{
-    acts+='<button class="ibtn" title="启动" onclick="contAct(\''+c.Id+"','start','"+esc(c.name)+"')\">"+ICONS.play+"</button>";
+    acts+='<button class="ibtn" title="启动\"'+dis+' onclick="contAct(\''+c.Id+"','start','"+esc(c.name)+"')\">"+ICONS.play+"</button>";
   }
-  acts+='<button class="ibtn mhide" title="日志" onclick="openDetail(\''+c.Id+'\',\'logs\')">'+ICONS.logs+"</button>";
-  acts+='<button class="ibtn mhide" title="终端" onclick="openDetail(\''+c.Id+'\',\'term\')">'+ICONS.term+"</button>";
-  acts+='<button class="ibtn" title="更多" onclick="contMenu(event,\''+c.Id+"','"+esc(c.name)+"','"+c.State+"','"+esc(ref)+"')\">"+ICONS.more+"</button></div>";
+  acts+='<button class="ibtn mhide" title="日志\"'+dis+' onclick="openDetail(\''+c.Id+'\',\'logs\')">'+ICONS.logs+"</button>";
+  acts+='<button class="ibtn mhide" title="终端\"'+dis+' onclick="openDetail(\''+c.Id+'\',\'term\')">'+ICONS.term+"</button>";
+  acts+='<button class="ibtn" title="更多\"'+dis+' onclick="contMenu(event,\''+c.Id+"','"+esc(c.name)+"','"+c.State+"','"+esc(ref)+"')\">"+ICONS.more+"</button></div>";
   var idCmp=(st.containerImageId&&st.tagImageId)?"容器用 "+st.containerImageId+" → 最新 "+st.tagImageId:"";
-  var updTag=(hasUpd?' <span class="tag upd" title="'+esc("镜像有新版本（本地 "+(upd.localDigest||"")+" → 仓库 "+(upd.remoteDigest||"")+"），先拉取再应用")+'">镜像有更新</span>':"")+
-    (notApp?' <span class="tag notapp" title="'+esc("镜像已更新，容器未应用。"+idCmp)+'">未应用新镜像</span>':"")+
-    (!hasUpd&&!notApp&&upd.status&&upd.status!=="latest"&&updateChecked?' <span class="tag" title="'+esc(upd.message||"")+'">'+({pinned:"固定版本",unknown:"无法检查",error:"检查失败"}[upd.status]||upd.status)+"</span>":"");
-  var mTags=(hasUpd?' <span class="tag upd">镜像有更新</span>':"")+(notApp?' <span class="tag notapp">未应用</span>':"");
-  return '<tr data-key="cont-'+c.Id+'" class="'+(hasUpd?"hasupd":(notApp?"hasnotapp":""))+'">'+
+  var updTag=(hasUpd?' <span class="tag upd" style="cursor:pointer" onclick="go(\'images\')" title="'+esc("镜像有新版本（本地 "+(upd.localDigest||"")+" → 仓库 "+(upd.remoteDigest||"")+"），去镜像页拉取，拉完回容器页应用")+'">镜像有新版</span>':"")+
+    (notApp?' <span class="tag notapp" title="'+esc("镜像已更新，容器未应用。"+idCmp)+'">未应用新镜像</span>':"");
+  var upg=upgState[c.Id];
+  var mTags=upg?'<span class="tag '+(upg.phase==="apply"?"applying":"upgrading")+'">'+esc(upgLabel(upg))+'</span>':((hasUpd?' <span class="tag upd" style="cursor:pointer" onclick="go(\'images\')" title="去镜像页拉取">镜像有新版</span>':"")+(notApp?' <span class="tag notapp">未应用</span>':""));
+  return '<tr data-key="cont-'+c.Id+'" class="'+(upg?"upgrading":(hasUpd?"hasupd":(notApp?"hasnotapp":"")))+'"'+(upg?' style="'+upgBg(upg)+'"':"")+'>'+
   '<td class="c-name"><div class="cellmain" title="'+esc(c.name)+'"><span class="dot '+stateInfo(c.State)[2]+'" style="margin-right:7px"></span><span class="cname">'+esc(c.name)+'</span><span class="mstate">'+stateTag(c.State)+mTags+"</span></div>"+
   (sub?'<div class="cellsub" title="'+esc(sub)+'">'+sub+"</div>":"")+"</td>"+
   '<td class="c-hide c-state">'+stateTag(c.State)+updTag+'<div class="cellsub" title="'+esc(c.Status)+'">'+esc(c.Status)+"</div></td>"+
   '<td class="c-meta"><div class="cellmain" style="font-weight:500" title="'+esc(c.Image)+'">'+esc(imgLabel(c))+"</div>"+
-  (hasUpd?'<div class="cellsub" style="color:var(--amber);font-weight:600" title="'+esc(idCmp)+'">镜像有新版本，先拉取再应用</div>':
-   (notApp?'<div class="cellsub" style="color:var(--blue2);font-weight:600" title="'+esc(idCmp)+'">镜像已更新，未应用'+(st.containerImageId?" · "+esc(st.containerImageId.slice(0,8))+"→"+esc(st.tagImageId.slice(0,8)):"")+"</div>":""))+"</td>"+
+  (hasUpd?'<div class="cellsub"><a class="golink" onclick="go(\'images\')" title="去镜像页检查并拉取新镜像">镜像有新版，去镜像页拉取</a></div>':"")+
+  (notApp?'<div class="cellsub" style="color:var(--blue2);font-weight:600" title="'+esc(idCmp)+'">镜像已更新，未应用'+(st.containerImageId?" · "+esc(st.containerImageId.slice(0,8))+"→"+esc(st.tagImageId.slice(0,8)):"")+"</div>":"")+"</td>"+
   '<td class="c-meta c-ports">'+portsHtml+(c.stats?'<span class="mres">CPU '+c.stats.cpuPercent.toFixed(0)+'%　内存 '+c.stats.memPercent.toFixed(0)+"%</span>":'<span class="mres">CPU —　内存 —</span>')+"</td>"+
   '<td class="c-hide">'+res+"</td>"+
   '<td class="c-hide mut" title="'+dt(c.Created)+'">'+dtShort(c.Created)+"</td>"+
@@ -522,10 +589,8 @@ function contMenu(ev,id,name,state,ref){
     {label:"终端",icon:ICONS.term,fn:"openDetail('"+id+"','term')"},
     {label:"编辑重建",icon:ICONS.edit,fn:"openDetail('"+id+"','edit')"},
     {sep:true},
-    {label:"检查镜像更新",icon:ICONS.restart,fn:"checkUpdates(['"+id+"'])"},
-    {label:"拉取新镜像（只拉取）",icon:ICONS.down,fn:"pullOnly('"+id+"','"+name+"','"+ref+"')"},
     {label:"应用新镜像（重建容器）",icon:ICONS.check,fn:"applyOne('"+id+"','"+name+"')"},
-    {label:"一键升级（拉取+应用）",icon:ICONS.up,fn:"upgradeOne('"+id+"','"+name+"','"+ref+"')"},
+    {label:"镜像更新（去镜像页检查/拉取）",icon:ICONS.down,fn:"go('images')"},
   ];
   if(state==="running")items.push({label:"暂停",icon:ICONS.pause,fn:"contAct('"+id+"','pause','"+name+"')"});
   items.push({label:"改名",icon:ICONS.edit,fn:"contRename('"+id+"','"+name+"')"});
@@ -559,30 +624,6 @@ function pollCheck(kind,onDone,onProg){
     else onDone(job);
   }).catch(function(){setTimeout(function(){pollCheck(kind,onDone,onProg)},2000)});
 }
-function checkUpdates(ids){
-  if(checkPolling){toast("检查正在进行中…");return}
-  checkPolling=true;
-  var btn=document.getElementById("checkbtn");
-  var prog=function(job){
-    var b=document.getElementById("checkbtn");
-    if(b){b.disabled=true;b.innerHTML='<span class="spin"></span> 检查中 '+job.done+"/"+job.total+(job.updates?" · 发现 "+job.updates+" 个更新":"")}
-  };
-  if(btn){btn.disabled=true;btn.innerHTML='<span class="spin"></span> 启动检查…'}
-  post("/api/containers/check-updates",{ids:ids||[]}).then(function(job){
-    prog(job);
-    pollCheck("containers",function(done){
-      checkPolling=false;
-      var list=done.results||[];
-      list.forEach(function(u){updateMap[u.id]=u});
-      updateChecked=true;lastCheckAt=done.finishedAt||"";nav();
-      var n=list.filter(function(u){return u.imageUpdate}).length;
-      var na=list.filter(function(u){return u.notApplied}).length;
-      var err=list.filter(function(u){return u.status==="error"}).length;
-      toast("检查完成："+n+" 个镜像有新版本，"+na+" 个容器未应用新镜像"+(err?"，"+err+" 个检查失败（悬停标记看原因）":""));
-      if(cur==="containers"&&!detail)drawContainers();
-    },prog);
-  }).catch(function(e){checkPolling=false;alert("启动检查失败："+e.message);if(cur==="containers")drawContainers()});
-}
 /* 打开页面先取上次检查缓存（有则直接显示标记和上次时间） */
 function loadCheckCache(kind){
   if(cacheLoaded[kind])return;cacheLoaded[kind]=true;
@@ -590,63 +631,53 @@ function loadCheckCache(kind){
     if(!job||!job.results||!job.results.length)return;
     if(kind==="containers"){
       job.results.forEach(function(u){updateMap[u.id]=u});
-      updateChecked=true;lastCheckAt=job.finishedAt||lastCheckAt;nav();
-      if(cur==="containers"&&!detail)drawContainers();
     }else{
-      job.results.forEach(function(u){imgUpdateMap[u.image]=u;imgUpdateMap[u.name]=u});
-      if(cur==="images")drawImages();
+      setImgUpdates(job.results);
+      if(job.finishedAt)imgCheckKnown=true;
+      lastCheckAt=job.finishedAt||lastCheckAt;
     }
-    if(job.running&&!checkPolling&&kind==="containers")checkUpdates();
+    nav();updateOverviewCounts();
+    if(cur==="containers"&&!detail)drawContainers();
+    if(cur==="images")drawImages();
   }).catch(function(){});
 }
 /* 拉取镜像（流式），成功 resolve；流内 error 视为失败 */
-function pullRef(ref){
+var upgState={};
+function upgLabel(u){return "应用新镜像中…"}
+function upgBg(u){var pct=u.phase==="apply"?100:(u.pct||0);var col=u.phase==="apply"?"rgba(59,130,246,.16)":"rgba(245,158,11,.22)";return "background:linear-gradient(90deg,"+col+" "+pct+"%,transparent "+pct+"%)"}
+function setUpg(id,u){
+  if(u)upgState[id]=u;else delete upgState[id];
+  var row=document.querySelector('tr[data-key="cont-'+id+'"]');
+  if(row&&u){row.classList.add("upgrading");row.setAttribute("style",upgBg(u));
+    row.querySelectorAll(".acts .ibtn").forEach(function(b){b.disabled=true});
+    var tag=row.querySelector(".mstate .tag");if(tag){tag.className="tag "+(u.phase==="apply"?"applying":"upgrading");tag.textContent=upgLabel(u)}}
+  else if(row){row.classList.remove("upgrading");row.removeAttribute("style");
+    row.querySelectorAll(".acts .ibtn").forEach(function(b){b.disabled=false})}
+}
+function pullRef(ref,onProg){
+  var layers={};
   return fetch(BASE+"/api/images/pull",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ref:ref})})
   .then(function(r){var reader=r.body.getReader(),dec=new TextDecoder(),buf="",errMsg="";
     return (function pump(){return reader.read().then(function(res){
-      if(res.done){if(errMsg)throw new Error(errMsg);return}
+      if(res.done){if(errMsg)throw new Error(errMsg);if(onProg)onProg(100);return}
       buf+=dec.decode(res.value,{stream:true});
       var parts=buf.split("\n");buf=parts.pop();
       parts.forEach(function(line){if(!line.trim())return;
-        try{var j=JSON.parse(line);if(j.error)errMsg=j.error}catch(e){}});
+        try{var j=JSON.parse(line);if(j.error)errMsg=j.error;
+          if(onProg&&j.id&&j.progressDetail&&j.progressDetail.total){layers[j.id]={cur:j.progressDetail.current||0,total:j.progressDetail.total};
+            var cur=0,tot=0;Object.keys(layers).forEach(function(k){cur+=layers[k].cur;tot+=layers[k].total});
+            if(tot>0)onProg(Math.min(99,cur*100/tot))}}catch(e){}});
       return pump();
     })})()});
 }
-function contRef(id,ref){
-  if(ref)return ref;
-  var c=contCache.filter(function(x){return x.Id===id})[0];
-  return c?imgLabel(c):"";
-}
-/* 只拉取新镜像，不动容器；拉完容器会变为「未应用新镜像」 */
-function pullOnly(id,name,ref){
-  ref=contRef(id,ref);
-  if(!ref||ref.indexOf("摘要")===0){alert("容器镜像无标签，无法拉取");return}
-  toast("正在拉取新镜像 "+ref+" …");
-  pullRef(ref).then(function(){
-    toast("新镜像已拉取，容器「"+name+"」尚未应用，点「应用新镜像」重建后生效");
-    checkUpdates([id]);
-  }).catch(function(e){alert("拉取新镜像失败："+e.message)});
-}
 /* 只应用本地最新镜像：按原配置重建容器 */
 function applyOne(id,name,noConfirm){
-  if(!noConfirm&&!confirm("应用新镜像到容器「"+name+"」？\n\n镜像已是本地最新，将按原配置重建容器（端口/挂载/环境变量/网络/重启策略保留）。\n重建期间容器会短暂停止；失败自动回滚原容器。"))return Promise.resolve(false);
+  if(!noConfirm)return confirmDlg("应用新镜像到容器「"+name+"」？","镜像已是本地最新，将按原配置重建容器（端口/挂载/环境变量/网络/重启策略保留）。\n重建期间容器会短暂停止；失败自动回滚原容器。","应用新镜像").then(function(ok){return ok?applyOne(id,name,true):false});
   toast("正在应用新镜像：重建容器「"+name+"」…");
+  setUpg(id,{phase:"apply",pct:100});
   return post("/api/containers/apply-image",{id:id,name:name}).then(function(){
-    delete updateMap[id];nav();toast(name+" 已应用新镜像");closeExpand();render();return true;
-  }).catch(function(e){alert("应用新镜像失败："+e.message);return false});
-}
-/* 一键升级：分两步执行并分步显示进度 */
-function upgradeOne(id,name,ref,noConfirm){
-  ref=contRef(id,ref);
-  if(!ref||ref.indexOf("摘要")===0){alert("容器镜像无标签，无法升级");return Promise.resolve(false)}
-  if(!noConfirm&&!confirm("升级容器「"+name+"」？\n\n第 1 步：拉取新镜像 "+ref+"\n第 2 步：按原配置重建容器应用新镜像（端口/挂载/环境变量/网络/重启策略保留）\n重建期间容器会短暂停止；失败自动回滚原容器。"))return Promise.resolve(false);
-  toast("第 1 步：拉取新镜像 "+ref+" …");
-  return pullRef(ref).then(function(){
-    toast("第 2 步：镜像已拉取，正在重建容器「"+name+"」应用新镜像…");
-    return post("/api/containers/apply-image",{id:id,name:name});
-  }).then(function(){
-    delete updateMap[id];nav();toast(name+" 升级完成（新镜像已应用）");closeExpand();render();return true;
-  }).catch(function(e){alert("升级失败："+e.message);return false});
+    setUpg(id,null);delete updateMap[id];nav();toast(name+" 已应用新镜像");closeExpand();render();return true;
+  }).catch(function(e){setUpg(id,null);render();alert("应用新镜像失败："+e.message);return false});
 }
 function batchAction(ids,fn,label){
   var done=0,failed=[];
@@ -661,17 +692,12 @@ function batchAction(ids,fn,label){
     fn(id,c).then(function(ok){if(!ok)failed.push(c?c.name:id);done++;next()});
   })();
 }
-function upgradeAll(){
-  var ids=contCache.filter(function(c){return contState(c).imageUpdate}).map(function(c){return c.Id});
-  if(!ids.length)return;
-  if(!confirm("全部升级 "+ids.length+" 个？\n\n逐个执行：第 1 步拉取新镜像，第 2 步重建容器应用。每个容器重建时短暂停止；单个失败自动回滚并继续下一个。"))return;
-  batchAction(ids,function(id,c){return upgradeOne(id,c?c.name:"",c?imgLabel(c):"",true)},"全部升级");
-}
 function applyAll(){
-  var ids=contCache.filter(function(c){return contState(c).notApplied&&!contState(c).imageUpdate}).map(function(c){return c.Id});
+  var ids=contCache.filter(function(c){return contState(c).notApplied}).map(function(c){return c.Id});
   if(!ids.length)return;
-  if(!confirm("全部应用新镜像到 "+ids.length+" 个容器？\n\n镜像已是本地最新，逐个按原配置重建；每个容器重建时短暂停止；单个失败自动回滚并继续下一个。"))return;
-  batchAction(ids,function(id,c){return applyOne(id,c?c.name:"",true)},"全部应用");
+  confirmDlg("全部应用新镜像到 "+ids.length+" 个容器？","镜像已是本地最新，逐个按原配置重建；每个容器重建时短暂停止；单个失败自动回滚并继续下一个。","全部应用").then(function(ok){
+    if(ok)batchAction(ids,function(id,c){return applyOne(id,c?c.name:"",true)},"全部应用");
+  });
 }
 function createContModal(prefillImage){
   showModal("<h2>创建容器</h2><div class='sub mut'>镜像不存在时自动拉取。端口/挂载/环境变量每行一条。</div>"+
@@ -702,9 +728,9 @@ function pgContainerDetail(){
   expandUnder("cont-"+detail,
   '<div class="phead"><h1>'+esc(c.name)+"</h1>"+(c.State?stateTag(c.State):"")+
   '<span class="sub">'+esc(imgLabel(c))+" · "+esc(c.Status||"")+'</span><span class="sp"></span>'+
-  (contState(c).notApplied&&!contState(c).imageUpdate
+  (contState(c).notApplied
     ?'<button class="btn" onclick="applyOne(\''+c.Id+"','"+esc(c.name)+"')\">应用新镜像</button>"
-    :'<button class="btn amber" onclick="upgradeOne(\''+c.Id+"','"+esc(c.name)+"','"+esc(imgLabel(c))+"')\">一键升级（拉取+应用）</button>")+"</div>"+
+    :(contState(c).imageUpdate?'<button class="btn amber" onclick="go(\'images\')">镜像有新版，去镜像页拉取</button>':""))+"</div>"+
   '<div class="tabs">'+tabs.map(function(t){return '<button class="'+(detailTab===t[0]?"on":"")+'" onclick="detailTab=\''+t[0]+'\';stopStreams();pgContainerDetail()">'+t[1]+"</button>"}).join("")+'</div><div id="detailbody">加载中…</div>');
   ({info:detailInfo,logs:detailLogs,term:detailTerm,edit:detailEdit}[detailTab])();
 }
@@ -817,17 +843,31 @@ function pgImages(){
 function drawImages(){
     loadCheckCache("images");
     var list=imgCache;
-    var updN=list.filter(function(im){var t=(im.RepoTags||[])[0];return t&&imgUpdateMap[t]&&imgUpdateMap[t].imageUpdate}).length;
+    var updN=0,errN=0;
+    list.forEach(function(im){var t=(im.RepoTags||[])[0];var u=t?imgUpdFor(t):null;
+      if(u&&u.imageUpdate)updN++;
+      if(u&&(u.status==="error"||u.status==="unknown"))errN++});
     var rows=list.map(function(im){
       var tag=(im.RepoTags&&im.RepoTags[0])||"<none>:<none>";
       var dangling=tag.indexOf("<none>")===0;
-      var iu=!dangling&&imgUpdateMap[tag]&&imgUpdateMap[tag].imageUpdate;
+      var origin=dangling&&im.RepoDigests&&im.RepoDigests[0]?im.RepoDigests[0].split("@")[0]:"";
+      var dispName=dangling?("（悬空镜像"+(origin?"，原 "+origin:"")+"）"):tag;
+      var u=dangling?null:imgUpdFor(tag);
+      var iu=!!(u&&u.imageUpdate);
       var na=im.containersNotApplied||0;
-      return "<tr data-key='img-"+im.Id+"' class='"+(iu?"hasupd":(na?"hasnotapp":""))+"'><td class='c-name'><div class='cellmain' title='"+esc(tag)+"'>"+esc(dangling?"（悬空镜像）":tag)+
+      var used=im.usedByCount||0;
+      var usedHtml=used
+        ?'<span class="usedline" style="cursor:pointer" onclick="alert(this.title)" title="使用中：'+esc((im.usedByNames||[]).join("、"))+'"><span class="dot inuse"></span>'+used+' 个容器使用中</span>'
+        :'<span class="usedline" title="没有容器在使用这个镜像"><span class="dot unused"></span>未被使用</span>';
+      var chkHtml="";
+      if(u&&u.status==="error")chkHtml=' <span style="color:var(--red2);font-weight:600;cursor:pointer" onclick="alert(this.title)" title="'+esc(u.message||"")+'">检查失败（点看原因）</span>';
+      else if(u&&u.status==="unknown")chkHtml=' <span style="cursor:pointer" onclick="alert(this.title)" title="'+esc(u.message||"")+'">无法检查更新</span>';
+      else if(u&&u.status==="pinned")chkHtml=' <span title="'+esc(u.message||"")+'">固定版本</span>';
+      return "<tr data-key='img-"+im.Id+"' class='"+(iu?"hasupd":(na?"hasnotapp":""))+"'><td class='c-name'><div class='cellmain' title='"+esc(dangling?(origin?origin+"（标签已被新版镜像取代）":"无标签镜像"):tag)+"'><span class='cname'>"+esc(dispName)+"</span>"+
       (iu?' <span class="tag upd">镜像有更新</span>':"")+
       (na?' <span class="tag notapp" title="镜像已更新，这些容器还在用旧镜像，去容器页点「应用新镜像」">'+na+' 个容器未应用</span>':"")+"</div>"+
-      "<div class='cellsub mono'>"+esc(im.Id.replace("sha256:","").slice(0,12))+
-      (iu?' <span style="color:var(--amber);font-weight:600">仓库有新版本，拉取后到容器页应用</span>':"")+"</div></td>"+
+      "<div class='cellsub'><span class='mono'>"+esc(im.Id.replace("sha256:","").slice(0,12))+"</span> · "+usedHtml+
+      (iu?' <span style="color:var(--amber);font-weight:600">仓库有新版本，拉取后到容器页应用</span>':"")+chkHtml+"</div></td>"+
       "<td class='c-meta'>"+size(im.Size)+"</td>"+
       "<td class='c-hide mut' title='"+dt(im.Created)+"'>"+dtShort(im.Created)+"</td>"+
       "<td class='c-acts'><div class='acts'>"+
@@ -837,7 +877,7 @@ function drawImages(){
       '<button class="ibtn" title="更多" onclick="imgMenu(event,\''+im.Id+"','"+esc(tag)+"')\">"+ICONS.more+"</button></div></td></tr>";
     }).join("");
     document.getElementById("app").innerHTML=
-    phead("镜像","共 "+list.length+" 个"+(updN?" · "+updN+" 个镜像有更新":""),
+    phead("镜像","共 "+list.length+" 个"+(updN?" · "+updN+" 个镜像有更新":"")+(errN?" · "+errN+" 个检查失败":"")+(lastCheckAt?" · 上次检查 "+lastCheckAt.slice(11,16):""),
       '<button class="btn amberlight" id="imgcheckbtn" onclick="checkImageUpdates()">检查镜像更新</button>'+
       (updN?'<button class="btn amber" onclick="pullAllImageUpdates()">全部拉取更新（'+updN+'）</button>':"")+
       '<button class="btn ghost" onclick="pruneAsk(\'images\')">清理未用</button><button class="btn ghost" onclick="imgBuildModal()">构建镜像</button>'+
@@ -860,11 +900,12 @@ function checkImageUpdates(){
     prog(job);
     pollCheck("images",function(done){
       var list=done.results||[];
-      imgUpdateMap={};
-      list.forEach(function(u){imgUpdateMap[u.image]=u;imgUpdateMap[u.name]=u});
+      setImgUpdates(list);imgCheckKnown=true;
+      lastCheckAt=done.finishedAt||lastCheckAt;nav();updateOverviewCounts();
       var n=list.filter(function(u){return u.imageUpdate}).length;
       var err=list.filter(function(u){return u.status==="error"}).length;
-      toast("检查完成："+n+" 个镜像有新版本"+(err?"，"+err+" 个检查失败":""));
+      var unk=list.filter(function(u){return u.status==="unknown"}).length;
+      toast("检查完成："+n+" 个镜像有新版本"+(err?"，"+err+" 个检查失败（行里标了原因）":"")+(unk?"，"+unk+" 个无法检查":""));
       if(cur==="images")drawImages();
     },prog);
   }).catch(function(e){alert("启动检查失败："+e.message);if(cur==="images")drawImages()});
@@ -872,13 +913,15 @@ function checkImageUpdates(){
 function imgPullUpdate(tag){
   toast("正在拉取新镜像 "+tag+" …");
   pullRef(tag).then(function(){
-    delete imgUpdateMap[tag];
+    delete imgUpdateMap[imgRefKey(tag)];nav();
     toast("新镜像已拉取；使用它的容器需到容器页点「应用新镜像」重建后生效");
     render();
   }).catch(function(e){alert("拉取更新失败："+e.message)});
 }
 function pullAllImageUpdates(){
-  var tags=Object.keys(imgUpdateMap).filter(function(k){return imgUpdateMap[k].imageUpdate&&imgUpdateMap[k].name===k});
+  var seen={},tags=[];
+  Object.keys(imgUpdateMap).forEach(function(k){var u=imgUpdateMap[k];
+    if(u.imageUpdate&&u.name&&!seen[u.name]){seen[u.name]=1;tags.push(u.name)}});
   if(!tags.length)return;
   if(!confirm("全部拉取 "+tags.length+" 个镜像更新？\n\n只拉取镜像，不动容器；拉完到容器页逐个或全部应用新镜像。"))return;
   var done=0,failed=[];
@@ -886,10 +929,10 @@ function pullAllImageUpdates(){
     if(done>=tags.length){
       toast("全部拉取完成：成功 "+(tags.length-failed.length)+"，失败 "+failed.length+"；去容器页应用新镜像");
       if(failed.length)alert("以下拉取失败：\n"+failed.join("\n"));
-      render();return;
+      nav();render();return;
     }
     toast("拉取中（"+(done+1)+"/"+tags.length+"）"+tags[done]);
-    pullRef(tags[done]).then(function(){delete imgUpdateMap[tags[done]];done++;next()})
+    pullRef(tags[done]).then(function(){delete imgUpdateMap[imgRefKey(tags[done])];done++;next()})
     .catch(function(e){failed.push(tags[done]+": "+e.message);done++;next()});
   })();
 }

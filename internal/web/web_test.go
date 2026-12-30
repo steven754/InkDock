@@ -31,6 +31,8 @@ type mockDocker struct {
 	imageList    []map[string]any
 	pulls        int
 	distDelay    time.Duration
+	dist401      bool     // 模拟镜像加速入口对 distribution 检查返回 401
+	mirrors      []string // /info RegistryConfig.Mirrors
 }
 
 func newMock() *mockDocker {
@@ -55,7 +57,8 @@ func (m *mockDocker) handler() http.Handler {
 		case path == "/version":
 			j(map[string]any{"Version": "27.0.0", "ApiVersion": "1.43", "Os": "linux", "Arch": "amd64"})
 		case path == "/info":
-			j(map[string]any{"Containers": 2, "ContainersRunning": 1, "ContainersPaused": 0, "ContainersStopped": 1, "Images": 3, "NCPU": 4, "MemTotal": 8589934592})
+			j(map[string]any{"Containers": 2, "ContainersRunning": 1, "ContainersPaused": 0, "ContainersStopped": 1, "Images": 3, "NCPU": 4, "MemTotal": 8589934592,
+				"RegistryConfig": map[string]any{"Mirrors": m.mirrors}})
 		case path == "/system/df":
 			j(map[string]any{"Images": []map[string]any{{"Size": 1000}}, "Containers": []any{}, "Volumes": []any{}})
 		case path == "/containers/json":
@@ -152,6 +155,11 @@ func (m *mockDocker) handler() http.Handler {
 		case strings.HasPrefix(path, "/networks/"):
 			j(map[string]any{"Id": "net1", "Name": "bridge", "Driver": "bridge", "Containers": map[string]any{}, "IPAM": map[string]any{"Config": []map[string]any{{"Subnet": "172.17.0.0/16", "Gateway": "172.17.0.1"}}}})
 		case strings.HasPrefix(path, "/distribution/"):
+			if m.dist401 {
+				w.WriteHeader(401)
+				j(map[string]any{"message": "unauthorized: 401 Authorization Required (openresty)"})
+				return
+			}
 			if m.distDelay > 0 {
 				d := m.distDelay
 				m.mu.Unlock()

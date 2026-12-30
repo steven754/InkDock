@@ -51,6 +51,10 @@ type Handler struct {
 	checkMu    sync.Mutex
 	checkJobs  map[string]*checkJob
 	checkSeq   int
+	// daemon 镜像加速地址缓存（检查兜底用），5 分钟刷新
+	mirrorsMu sync.Mutex
+	mirrors   []string
+	mirrorsAt time.Time
 }
 
 func New(dataDir string, dc *docker.Client) (*Handler, error) {
@@ -297,10 +301,23 @@ func (h *Handler) apiOverview(w http.ResponseWriter, r *http.Request) {
 	df, _ := h.Docker.DiskUsage(ctx)
 	vols, _ := h.Docker.Volumes(ctx)
 	nets, _ := h.Docker.Networks(ctx)
+	// 容器未应用新镜像数：本地镜像 ID 对比，总览直接给数，不依赖进过容器页
+	notApplied := 0
+	if cts, err := h.Docker.Containers(ctx); err == nil {
+		tagIDs := h.tagImageIDs(ctx)
+		for _, ct := range cts {
+			var probe updateInfo
+			markNotApplied(&probe, h.resolveContainerRef(ctx, ct.ID, ct.Image), ct.ImageID, tagIDs)
+			if probe.NotApplied {
+				notApplied++
+			}
+		}
+	}
 	writeJSON(w, map[string]any{
 		"version": ver, "info": info, "df": df,
 		"volumes": len(vols), "networks": len(nets),
-		"socket": h.Docker.SocketPath, "actor": actorOf(r),
+		"notApplied": notApplied,
+		"socket":     h.Docker.SocketPath, "actor": actorOf(r),
 	})
 }
 
@@ -344,7 +361,10 @@ func (h *Handler) apiContainers(w http.ResponseWriter, r *http.Request) {
 	views := make([]containerView, 0, len(list))
 	var wg sync.WaitGroup
 	for _, ct := range list {
-		display := ct.Image
+		// 旧镜像被新 tag 顶掉变无标签时，列表 Image 只剩摘要；找回创建时的原始 tag，
+		// 显示和未应用判定都用它（dysync 升级回滚后即此情形）。
+		ref := h.resolveContainerRef(ctx, ct.ID, ct.Image)
+		display := ref
 		if strings.HasPrefix(display, "sha256:") {
 			if t := tagByID[ct.ImageID]; t != "" {
 				display = t
@@ -356,7 +376,7 @@ func (h *Handler) apiContainers(w http.ResponseWriter, r *http.Request) {
 			Project: ct.Labels["com.docker.compose.project"],
 			Service: ct.Labels["com.docker.compose.service"]}
 		var probe updateInfo
-		markNotApplied(&probe, ct.Image, ct.ImageID, tagIDs)
+		markNotApplied(&probe, ref, ct.ImageID, tagIDs)
 		v.NotApplied = probe.NotApplied
 		v.ContainerImageID = probe.ContainerImageID
 		v.TagImageID = probe.TagImageID
@@ -693,6 +713,10 @@ type imageView struct {
 	docker.Image
 	// ContainersNotApplied：镜像已更新（tag 指向本镜像）但仍在用旧镜像的容器数。
 	ContainersNotApplied int `json:"containersNotApplied,omitempty"`
+	// UsedByCount/UsedByNames：正使用本镜像（容器 ImageID == 镜像 ID）的容器数与名称，
+	// 无标签旧镜像同样算使用中（靠 ID 对，不靠标签）。
+	UsedByCount int      `json:"usedByCount"`
+	UsedByNames []string `json:"usedByNames,omitempty"`
 }
 
 func (h *Handler) apiImages(w http.ResponseWriter, r *http.Request) {
@@ -713,6 +737,10 @@ func (h *Handler) apiImages(w http.ResponseWriter, r *http.Request) {
 				tags[normalizeRef(t)] = true
 			}
 			for _, ct := range cts {
+				if ct.ImageID != "" && ct.ImageID == views[i].ID {
+					views[i].UsedByCount++
+					views[i].UsedByNames = append(views[i].UsedByNames, ct.Name())
+				}
 				if tags[normalizeRef(ct.Image)] && ct.ImageID != "" && ct.ImageID != views[i].ID {
 					views[i].ContainersNotApplied++
 				}

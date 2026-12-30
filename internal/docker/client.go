@@ -265,6 +265,19 @@ func (c *Client) Info(ctx context.Context) (*Info, error) {
 	return &v, err
 }
 
+// RegistryMirrors 读 daemon /info 的 RegistryConfig.Mirrors（镜像加速地址），归一化去重。
+func (c *Client) RegistryMirrors(ctx context.Context) ([]string, error) {
+	var v struct {
+		RegistryConfig struct {
+			Mirrors []string `json:"Mirrors"`
+		} `json:"RegistryConfig"`
+	}
+	if err := c.JSON(ctx, "GET", "/info", nil, &v); err != nil {
+		return nil, err
+	}
+	return ParseRegistryMirrors(v.RegistryConfig.Mirrors), nil
+}
+
 func (c *Client) DiskUsage(ctx context.Context) (json.RawMessage, error) {
 	return c.RawJSON(ctx, "/system/df")
 }

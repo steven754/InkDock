@@ -40,6 +40,18 @@ if [ ! -f "$ROOT/internal/web/icon.png" ]; then
     cp "$PKG_DIR/ICON_256.PNG" "$ROOT/internal/web/icon.png"
 fi
 
+# 前端脚本语法检查（0.2.7 置灰改动曾引入语法错误导致整页加载中，构建前拦住）
+if command -v node >/dev/null 2>&1; then
+    python3 - "$ROOT/internal/web/assets.go" <<'PYEOF'
+import re,sys
+s=open(sys.argv[1]).read()
+m=re.search(r'<script>\n(.*)\n</script>',s,re.S)
+open('/tmp/inkdock-check.js','w').write(m.group(1).replace('__BASE__',''))
+PYEOF
+    node --check /tmp/inkdock-check.js
+    echo "前端 JS 语法 OK"
+fi
+
 mkdir -p "$DIST"
 rm -rf "$DIST/build-x86" "$DIST/build-arm"
 

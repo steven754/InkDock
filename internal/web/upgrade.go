@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"reflect"
 	"sort"
 	"strings"
 	"sync"
@@ -34,19 +35,29 @@ func (h *Handler) saveRegistriesLocked() {
 	_ = writeFile600(h.DataDir+"/registries.json", data)
 }
 
-// authFor 按镜像所属 registry 匹配凭据，返回 X-Registry-Auth 头（无匹配返回空）。
-func (h *Handler) authFor(ref string) string {
-	server := docker.RegistryServer(ref)
+// credsFor 按镜像所属 registry 匹配已配置凭据（无匹配返回空）。
+func (h *Handler) credsFor(ref string) (username, password, server string) {
+	srv := docker.RegistryServer(ref)
+	hub := srv == "" || srv == "docker.io" || srv == "index.docker.io" || srv == "registry-1.docker.io"
 	for _, rg := range h.loadRegistries() {
 		s := strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(rg.Server, "https://"), "http://"), "/")
-		if server == "" && (s == "" || strings.Contains(s, "docker.io") || strings.Contains(s, "registry-1.docker.io")) {
-			return docker.RegistryAuthHeader(rg.Username, rg.Password, rg.Server)
+		if hub && (s == "" || strings.Contains(s, "docker.io")) {
+			return rg.Username, rg.Password, rg.Server
 		}
-		if server != "" && s == server {
-			return docker.RegistryAuthHeader(rg.Username, rg.Password, rg.Server)
+		if !hub && s == srv {
+			return rg.Username, rg.Password, rg.Server
 		}
 	}
-	return ""
+	return "", "", ""
+}
+
+// authFor 按镜像所属 registry 匹配凭据，返回 X-Registry-Auth 头（无匹配返回空）。
+func (h *Handler) authFor(ref string) string {
+	username, password, server := h.credsFor(ref)
+	if username == "" {
+		return ""
+	}
+	return docker.RegistryAuthHeader(username, password, server)
 }
 
 func (h *Handler) apiRegistries(w http.ResponseWriter, r *http.Request) {
@@ -173,6 +184,29 @@ func markNotApplied(info *updateInfo, imageRef, containerImageID string, tagIDs 
 	}
 }
 
+// resolveContainerRef 返回容器创建时用的镜像引用。
+// 拉取新镜像后 tag 移到新镜像、旧镜像变无标签，容器列表的 Image 只剩 sha256 摘要，
+// 但 inspect 的 Config.Image 仍是原始 tag（如 dysync 升级失败回滚后）；
+// 不找回 tag，未应用判定和升级入口都会误报「无标签」。
+func (h *Handler) resolveContainerRef(ctx context.Context, id, listImage string) string {
+	if listImage != "" && !strings.HasPrefix(listImage, "sha256:") && !strings.HasPrefix(listImage, "<none>") {
+		return listImage
+	}
+	raw, err := h.Docker.InspectContainer(ctx, id)
+	if err != nil {
+		return listImage
+	}
+	var insp struct {
+		Config struct {
+			Image string `json:"Image"`
+		} `json:"Config"`
+	}
+	if json.Unmarshal(raw, &insp) == nil && insp.Config.Image != "" {
+		return insp.Config.Image
+	}
+	return listImage
+}
+
 // finalizeStatus 把 ImageUpdate/NotApplied 合成为 Status 与文案。
 func (info *updateInfo) finalizeStatus() {
 	switch {
@@ -194,6 +228,144 @@ func shortDigest(d string) string {
 		return d[:12]
 	}
 	return d
+}
+
+// directDigest / mirrorDigest 查 digest（变量便于测试替换）。
+var directDigest = docker.DirectDigest
+var mirrorDigest = docker.MirrorDigest
+
+// builtinHubMirrors Docker Hub 内置镜像加速兜底，顺序固定：daocloud → 1ms。
+// NAS 实测两站都能查 Docker Hub digest；daemon 配置的加速站排在其后，
+// 直连官方（registry-1/auth.docker.io）在 NAS 上必超时，只作最后一站。
+var builtinHubMirrors = []string{
+	"https://docker.m.daocloud.io",
+	"https://docker.1ms.run",
+}
+
+// 检查并发与单项超时：并发太高会触发加速站限流（全量 71 个曾 30 个失败），
+// 降到 3；单项要容纳多站重试，放宽到 75s。
+const (
+	checkConcurrency  = 3
+	checkItemTimeout  = 75 * time.Second
+	directHubTimeout  = 5 * time.Second // 直连官方最后一站的超时
+	directHubMinSlack = 6 * time.Second // 剩余时间不足这个数就跳过直连
+)
+
+// mirrorRetryDelay 加速站失败重试间隔（变量便于测试置零）。
+var mirrorRetryDelay = time.Second
+
+// hubMirrorChain 组装 Docker Hub 兜底加速站顺序：
+// 内置站（daocloud → 1ms）→ daemon 配置的加速站，归一化去重。
+func hubMirrorChain(daemonMirrors []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, mirror := range append(append([]string{}, builtinHubMirrors...), daemonMirrors...) {
+		n := docker.NormalizeMirrorURL(mirror)
+		if n == "" || seen[n] {
+			continue
+		}
+		seen[n] = true
+		out = append(out, n)
+	}
+	return out
+}
+
+// registryMirrors 取 daemon 配置的镜像加速地址（缓存 5 分钟，失败返回空）。
+func (h *Handler) registryMirrors(ctx context.Context) []string {
+	h.mirrorsMu.Lock()
+	defer h.mirrorsMu.Unlock()
+	if !h.mirrorsAt.IsZero() && time.Since(h.mirrorsAt) < 5*time.Minute {
+		return h.mirrors
+	}
+	mctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	mirrors, err := h.Docker.RegistryMirrors(mctx)
+	if err != nil {
+		return h.mirrors
+	}
+	h.mirrors = mirrors
+	h.mirrorsAt = time.Now()
+	return mirrors
+}
+
+// fallbackDigest daemon distribution 检查失败后的兜底链：
+// Docker Hub 依次试内置加速站（daocloud → 1ms）→ daemon 配置的加速站（去重），
+// 每站失败自动重试 1 次（间隔 1s，单站超时 15s）；最后才直连官方，
+// 且仅当剩余时间充足时试（超时 5s，NAS 上直连必超时，不能拖垮整批）。
+// 非 Docker Hub 保持直连其 registry。任一成功即返回 digest；
+// 全失败按入口汇总每个入口的失败类型。
+func (h *Handler) fallbackDigest(ctx context.Context, ref, username, password string) (string, error) {
+	if !docker.IsDockerHubRef(ref) {
+		return directDigest(ctx, ref, username, password)
+	}
+	var fails []string
+	for _, mirror := range hubMirrorChain(h.registryMirrors(ctx)) {
+		digest, err := mirrorDigestRetry(ctx, mirror, ref, username, password)
+		if err == nil {
+			return digest, nil
+		}
+		fails = append(fails, mirrorLabel(mirror)+"："+shortErr(err))
+	}
+	if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) < directHubMinSlack {
+		fails = append(fails, "registry-1.docker.io 直连：剩余时间不足，跳过")
+	} else {
+		dctx, cancel := context.WithTimeout(ctx, directHubTimeout)
+		digest, err := directDigest(dctx, ref, username, password)
+		cancel()
+		if err == nil {
+			return digest, nil
+		}
+		fails = append(fails, "registry-1.docker.io 直连："+shortErr(err))
+	}
+	return "", fmt.Errorf("兜底全失败（%s）", strings.Join(fails, "；"))
+}
+
+// mirrorDigestRetry 经加速站查 digest，失败间隔 mirrorRetryDelay 重试 1 次。
+func mirrorDigestRetry(ctx context.Context, mirror, ref, username, password string) (string, error) {
+	digest, err := mirrorDigest(ctx, mirror, ref, username, password)
+	if err == nil {
+		return digest, nil
+	}
+	if mirrorRetryDelay > 0 {
+		select {
+		case <-ctx.Done():
+			return "", err
+		case <-time.After(mirrorRetryDelay):
+		}
+	}
+	return mirrorDigest(ctx, mirror, ref, username, password)
+}
+
+// mirrorLabel 加速站入口短名（去 scheme），供失败汇总定位是哪个入口。
+func mirrorLabel(mirror string) string {
+	return strings.TrimPrefix(strings.TrimPrefix(mirror, "https://"), "http://")
+}
+
+// shortErr 把兜底错误压成一句简洁原因，保留关键尾部（失败类型），
+// 不要只剩 URL 前缀、把 TLS 超时/EOF 这类尾巴截掉。
+func shortErr(err error) string {
+	msg := err.Error()
+	switch {
+	case strings.Contains(msg, "TLS handshake timeout"):
+		return "TLS 握手超时"
+	case strings.Contains(msg, "context deadline exceeded"),
+		strings.Contains(msg, "i/o timeout"),
+		strings.Contains(msg, "Client.Timeout"):
+		return "超时"
+	case strings.Contains(msg, "connection refused"):
+		return "连接被拒绝"
+	case strings.Contains(msg, "no such host"):
+		return "DNS 解析失败"
+	case strings.HasSuffix(msg, "EOF") || strings.Contains(msg, ": EOF"):
+		return "连接被关闭（EOF）"
+	}
+	if i := strings.Index(msg, ": dial"); i > 0 {
+		msg = msg[:i] + " 连接失败"
+	}
+	if len(msg) > 120 {
+		msg = "…" + msg[len(msg)-117:]
+	}
+	return msg
 }
 
 // checkOne 检查单个镜像引用是否有更新。
@@ -221,6 +393,16 @@ func (h *Handler) checkOne(ctx context.Context, ref string) updateInfo {
 		info.LocalDigest = shortDigest(local[0])
 	}
 	remote, err := h.Docker.DistributionDigest(ctx, ref, h.authFor(ref))
+	if err != nil {
+		// daemon 经镜像加速入口可能对 Docker Hub 返回 401，且 NAS 直连
+		// registry-1 常不通：走加速站兜底链查 digest（见 fallbackDigest）
+		username, password, _ := h.credsFor(ref)
+		if direct, derr := h.fallbackDigest(ctx, ref, username, password); derr == nil {
+			remote, err = direct, nil
+		} else {
+			err = fmt.Errorf("%w（%v）", err, derr)
+		}
+	}
 	if err != nil {
 		msg := err.Error()
 		info.Status = "error"
@@ -297,7 +479,7 @@ func (h *Handler) startCheckJob(kind string, refs []string, expand func(ref stri
 	h.checkMu.Unlock()
 
 	go func() {
-		sem := make(chan struct{}, 5) // 并发上限，避免打爆 registry/网络
+		sem := make(chan struct{}, checkConcurrency) // 并发上限，避免加速站限流
 		var wg sync.WaitGroup
 		for _, ref := range refs {
 			wg.Add(1)
@@ -305,7 +487,8 @@ func (h *Handler) startCheckJob(kind string, refs []string, expand func(ref stri
 				defer wg.Done()
 				sem <- struct{}{}
 				defer func() { <-sem }()
-				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+				// daemon 检查 + 多站兜底重试都要时间，单项给 75s
+				ctx, cancel := context.WithTimeout(context.Background(), checkItemTimeout)
 				res := h.checkOne(ctx, ref) // 单项失败只标该项 error，不整批失败
 				cancel()
 				rows := expand(ref, res)
@@ -371,10 +554,11 @@ func (h *Handler) apiCheckUpdates(w http.ResponseWriter, r *http.Request) {
 		if len(want) > 0 && !want[ct.ID] {
 			continue
 		}
-		if _, ok := byImage[ct.Image]; !ok {
-			refs = append(refs, ct.Image)
+		ref := h.resolveContainerRef(ctx, ct.ID, ct.Image)
+		if _, ok := byImage[ref]; !ok {
+			refs = append(refs, ref)
 		}
-		byImage[ct.Image] = append(byImage[ct.Image], ct)
+		byImage[ref] = append(byImage[ref], ct)
 	}
 	tagIDs := h.tagImageIDs(ctx)
 	job := h.startCheckJob("containers", refs, func(ref string, res updateInfo) []updateInfo {
@@ -383,7 +567,7 @@ func (h *Handler) apiCheckUpdates(w http.ResponseWriter, r *http.Request) {
 			row := res
 			row.ID = ct.ID
 			row.Name = ct.Name()
-			markNotApplied(&row, ct.Image, ct.ImageID, tagIDs)
+			markNotApplied(&row, ref, ct.ImageID, tagIDs)
 			row.finalizeStatus()
 			rows = append(rows, row)
 		}
@@ -508,6 +692,59 @@ func buildCreateCfg(insp map[string]any) (map[string]any, string, bool) {
 	return createCfg, name, wasRunning
 }
 
+// stripImageDefaults 升级重建时去掉与旧镜像默认配置相同的字段，让新镜像的默认值生效。
+// 容器 inspect 的 Config 是「旧镜像默认 + 用户覆盖」的合并结果：整份照抄到新镜像上，
+// 会把旧 Entrypoint/Cmd/Env(PATH 等) 强加给新镜像——新镜像换了运行时/入口时就起不来
+// （如 dysync 新镜像已无 dotnet，旧 Cmd 还在 exec dotnet）。与旧镜像相同的视为默认、删除；
+// 不同的视为用户覆盖、保留。Env/Labels/ExposedPorts/Volumes 按条目比对。
+func stripImageDefaults(createCfg, oldImageCfg map[string]any) {
+	if oldImageCfg == nil {
+		return
+	}
+	delete(createCfg, "OnBuild")
+	for _, k := range []string{"Entrypoint", "Cmd", "WorkingDir", "User", "Healthcheck", "StopSignal", "Shell"} {
+		if v, ok := createCfg[k]; ok && reflect.DeepEqual(v, oldImageCfg[k]) {
+			delete(createCfg, k)
+		}
+	}
+	// Env：只保留用户新增/改过的条目，旧镜像自带的（如 PATH）交给新镜像
+	if env, ok := createCfg["Env"].([]any); ok {
+		old := map[string]bool{}
+		if oe, ok := oldImageCfg["Env"].([]any); ok {
+			for _, e := range oe {
+				old[fmt.Sprint(e)] = true
+			}
+		}
+		var keep []any
+		for _, e := range env {
+			if !old[fmt.Sprint(e)] {
+				keep = append(keep, e)
+			}
+		}
+		if len(keep) == 0 {
+			delete(createCfg, "Env")
+		} else {
+			createCfg["Env"] = keep
+		}
+	}
+	// Labels/ExposedPorts/Volumes：只保留用户新增/改过的键
+	for _, k := range []string{"Labels", "ExposedPorts", "Volumes"} {
+		m, ok := createCfg[k].(map[string]any)
+		if !ok {
+			continue
+		}
+		old, _ := oldImageCfg[k].(map[string]any)
+		for key, v := range m {
+			if ov, exists := old[key]; exists && reflect.DeepEqual(v, ov) {
+				delete(m, key)
+			}
+		}
+		if len(m) == 0 {
+			delete(createCfg, k)
+		}
+	}
+}
+
 // ---------- 升级 ----------
 
 // upgradeOne mode=upgrade：拉取新镜像→重建应用（一键连做，分步文案）；
@@ -534,6 +771,16 @@ func (h *Handler) upgradeOne(ctx context.Context, id, mode string) (map[string]a
 	if _, _, digest := docker.SplitRef(imageRef); digest != "" {
 		return nil, fmt.Errorf("镜像以 digest 固定版本，无法按标签更新")
 	}
+	// 拉取前先记下旧镜像的默认配置，重建时据此区分用户覆盖与镜像默认（见 stripImageDefaults）
+	var oldImageCfg map[string]any
+	if usedID, _ := insp["Image"].(string); usedID != "" {
+		if rawImg, err := h.Docker.InspectImage(ctx, usedID); err == nil {
+			var img map[string]any
+			if json.Unmarshal(rawImg, &img) == nil {
+				oldImageCfg, _ = img["Config"].(map[string]any)
+			}
+		}
+	}
 	var steps []string
 	if mode == "apply" {
 		// 校验确实未应用：容器 inspect 的 Image 是创建时用的镜像 ID，
@@ -551,6 +798,7 @@ func (h *Handler) upgradeOne(ctx context.Context, id, mode string) (map[string]a
 		}
 		steps = append(steps, "第 2 步：镜像拉取完成，按原配置重建容器应用新镜像（端口/挂载/环境变量/网络/重启策略保留）")
 	}
+	stripImageDefaults(createCfg, oldImageCfg)
 	createCfg["Image"] = imageRef
 	newID, err := h.recreateWithConfig(ctx, id, name, createCfg, wasRunning)
 	if err != nil {
