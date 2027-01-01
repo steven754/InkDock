@@ -231,8 +231,8 @@ func shortDigest(d string) string {
 }
 
 // directDigest / mirrorDigest 查 digest（变量便于测试替换）。
-var directDigest = docker.DirectDigest
-var mirrorDigest = docker.MirrorDigest
+var directDigest = docker.DirectDigestProxy
+var mirrorDigest = docker.MirrorDigestProxy
 
 // builtinHubMirrors Docker Hub 内置镜像加速兜底，顺序固定：daocloud → 1ms。
 // NAS 实测两站都能查 Docker Hub digest；daemon 配置的加速站排在其后，
@@ -295,12 +295,21 @@ func (h *Handler) registryMirrors(ctx context.Context) []string {
 // 非 Docker Hub 保持直连其 registry。任一成功即返回 digest；
 // 全失败按入口汇总每个入口的失败类型。
 func (h *Handler) fallbackDigest(ctx context.Context, ref, username, password string) (string, error) {
+	proxy := h.proxyURL()
 	if !docker.IsDockerHubRef(ref) {
-		return directDigest(ctx, ref, username, password)
+		return directDigest(ctx, ref, username, password, proxy)
 	}
 	var fails []string
+	// 启用代理：先经代理直连官方 registry（代理就是为绕开直连不通而设）
+	if proxy != "" {
+		digest, err := directDigest(ctx, ref, username, password, proxy)
+		if err == nil {
+			return digest, nil
+		}
+		fails = append(fails, "经代理直连 registry-1.docker.io："+shortErr(err))
+	}
 	for _, mirror := range hubMirrorChain(h.registryMirrors(ctx)) {
-		digest, err := mirrorDigestRetry(ctx, mirror, ref, username, password)
+		digest, err := mirrorDigestRetry(ctx, mirror, ref, username, password, proxy)
 		if err == nil {
 			return digest, nil
 		}
@@ -308,9 +317,11 @@ func (h *Handler) fallbackDigest(ctx context.Context, ref, username, password st
 	}
 	if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) < directHubMinSlack {
 		fails = append(fails, "registry-1.docker.io 直连：剩余时间不足，跳过")
+	} else if proxy != "" {
+		// 已在链首经代理直连过，不重复
 	} else {
 		dctx, cancel := context.WithTimeout(ctx, directHubTimeout)
-		digest, err := directDigest(dctx, ref, username, password)
+		digest, err := directDigest(dctx, ref, username, password, proxy)
 		cancel()
 		if err == nil {
 			return digest, nil
@@ -321,8 +332,8 @@ func (h *Handler) fallbackDigest(ctx context.Context, ref, username, password st
 }
 
 // mirrorDigestRetry 经加速站查 digest，失败间隔 mirrorRetryDelay 重试 1 次。
-func mirrorDigestRetry(ctx context.Context, mirror, ref, username, password string) (string, error) {
-	digest, err := mirrorDigest(ctx, mirror, ref, username, password)
+func mirrorDigestRetry(ctx context.Context, mirror, ref, username, password, proxy string) (string, error) {
+	digest, err := mirrorDigest(ctx, mirror, ref, username, password, proxy)
 	if err == nil {
 		return digest, nil
 	}
@@ -333,7 +344,7 @@ func mirrorDigestRetry(ctx context.Context, mirror, ref, username, password stri
 		case <-time.After(mirrorRetryDelay):
 		}
 	}
-	return mirrorDigest(ctx, mirror, ref, username, password)
+	return mirrorDigest(ctx, mirror, ref, username, password, proxy)
 }
 
 // mirrorLabel 加速站入口短名（去 scheme），供失败汇总定位是哪个入口。
@@ -392,15 +403,25 @@ func (h *Handler) checkOne(ctx context.Context, ref string) updateInfo {
 	if len(local) > 0 {
 		info.LocalDigest = shortDigest(local[0])
 	}
-	remote, err := h.Docker.DistributionDigest(ctx, ref, h.authFor(ref))
-	if err != nil {
-		// daemon 经镜像加速入口可能对 Docker Hub 返回 401，且 NAS 直连
-		// registry-1 常不通：走加速站兜底链查 digest（见 fallbackDigest）
+	var remote string
+	if h.proxyURL() != "" {
+		// 启用代理：检查经代理出网，不走 daemon（daemon 不受应用代理影响）
 		username, password, _ := h.credsFor(ref)
-		if direct, derr := h.fallbackDigest(ctx, ref, username, password); derr == nil {
-			remote, err = direct, nil
-		} else {
-			err = fmt.Errorf("%w（%v）", err, derr)
+		remote, err = h.fallbackDigest(ctx, ref, username, password)
+		if err != nil {
+			err = fmt.Errorf("经代理检查失败（%v）", err)
+		}
+	} else {
+		remote, err = h.Docker.DistributionDigest(ctx, ref, h.authFor(ref))
+		if err != nil {
+			// daemon 经镜像加速入口可能对 Docker Hub 返回 401，且 NAS 直连
+			// registry-1 常不通：走加速站兜底链查 digest（见 fallbackDigest）
+			username, password, _ := h.credsFor(ref)
+			if direct, derr := h.fallbackDigest(ctx, ref, username, password); derr == nil {
+				remote, err = direct, nil
+			} else {
+				err = fmt.Errorf("%w（%v）", err, derr)
+			}
 		}
 	}
 	if err != nil {
@@ -417,9 +438,15 @@ func (h *Handler) checkOne(ctx context.Context, ref string) updateInfo {
 	}
 	info.RemoteDigest = shortDigest(remote)
 	if len(local) == 0 {
-		info.Status = "unknown"
-		info.Message = "本地镜像无 RepoDigest（本地构建），无法对比；可直接拉取最新镜像"
-		return info
+		// 经代理拉取导入的镜像无 RepoDigest，用拉取时记录的仓库 digest 对比
+		if rec := h.pulledDigest(ref); rec != "" {
+			local = []string{rec}
+			info.LocalDigest = shortDigest(rec)
+		} else {
+			info.Status = "unknown"
+			info.Message = "本地镜像无 RepoDigest（本地构建），无法对比；可直接拉取最新镜像"
+			return info
+		}
 	}
 	for _, d := range local {
 		if d == remote {
@@ -793,7 +820,7 @@ func (h *Handler) upgradeOne(ctx context.Context, id, mode string) (map[string]a
 		steps = append(steps, "镜像已是本地最新（容器用 "+shortDigest(usedID)+" → 最新 "+shortDigest(tagID)+"），按原配置重建应用")
 	} else {
 		steps = append(steps, "第 1 步：拉取新镜像 "+imageRef)
-		if err := h.Docker.PullAuth(ctx, imageRef, h.authFor(imageRef), nil); err != nil {
+		if err := h.pullImage(ctx, imageRef, nil); err != nil {
 			return nil, fmt.Errorf("拉取新镜像失败（原容器未动）：%w", err)
 		}
 		steps = append(steps, "第 2 步：镜像拉取完成，按原配置重建容器应用新镜像（端口/挂载/环境变量/网络/重启策略保留）")

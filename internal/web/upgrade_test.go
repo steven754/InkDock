@@ -399,12 +399,12 @@ func TestCheckOneDirectFallback(t *testing.T) {
 	old, oldMirror, oldDelay := directDigest, mirrorDigest, mirrorRetryDelay
 	mirrorRetryDelay = 0
 	defer func() { directDigest, mirrorDigest, mirrorRetryDelay = old, oldMirror, oldDelay }()
-	mirrorDigest = func(ctx context.Context, mirror, ref, username, password string) (string, error) {
+	mirrorDigest = func(ctx context.Context, mirror, ref, username, password, proxy string) (string, error) {
 		return "", errors.New("加速站返回 502")
 	}
 
 	// 直连查到新 digest -> 有更新（本地 oldoldoldold）
-	directDigest = func(ctx context.Context, ref, username, password string) (string, error) {
+	directDigest = func(ctx context.Context, ref, username, password, proxy string) (string, error) {
 		if ref != "nginx:latest" {
 			t.Errorf("直连 ref 异常: %s", ref)
 		}
@@ -416,7 +416,7 @@ func TestCheckOneDirectFallback(t *testing.T) {
 	}
 
 	// 直连与本地一致 -> 已最新
-	directDigest = func(ctx context.Context, ref, username, password string) (string, error) {
+	directDigest = func(ctx context.Context, ref, username, password, proxy string) (string, error) {
 		return "sha256:oldoldoldold", nil
 	}
 	got = h.checkOne(context.Background(), "nginx:latest")
@@ -425,7 +425,7 @@ func TestCheckOneDirectFallback(t *testing.T) {
 	}
 
 	// 全失败 -> error 且原因汇总试过的入口
-	directDigest = func(ctx context.Context, ref, username, password string) (string, error) {
+	directDigest = func(ctx context.Context, ref, username, password, proxy string) (string, error) {
 		return "", errors.New("直连仓库返回 404 Not Found")
 	}
 	got = h.checkOne(context.Background(), "nginx:latest")
@@ -449,14 +449,14 @@ func TestCheckOneMirrorFallback(t *testing.T) {
 
 	// daocloud 两次都失败 -> 1ms 成功；不应试 daemon 站、不应直连
 	var tried []string
-	mirrorDigest = func(ctx context.Context, mirror, ref, username, password string) (string, error) {
+	mirrorDigest = func(ctx context.Context, mirror, ref, username, password, proxy string) (string, error) {
 		tried = append(tried, mirror)
 		if mirror == "https://docker.m.daocloud.io" {
 			return "", errors.New("daocloud 挂了")
 		}
 		return "sha256:newnewnewnew", nil // 1ms 成功
 	}
-	directDigest = func(ctx context.Context, ref, username, password string) (string, error) {
+	directDigest = func(ctx context.Context, ref, username, password, proxy string) (string, error) {
 		t.Error("加速站成功后不应再直连")
 		return "", errors.New("不应到达")
 	}
@@ -477,7 +477,7 @@ func TestCheckOneMirrorFallback(t *testing.T) {
 	// 内置两站都挂 -> daemon 配置的加速站成功（与本地一致 -> 已最新），且去重只试一次该站
 	h.mirrorsAt = h.mirrorsAt.Add(-time.Hour) // 强制刷新 mirrors 缓存
 	tried = nil
-	mirrorDigest = func(ctx context.Context, mirror, ref, username, password string) (string, error) {
+	mirrorDigest = func(ctx context.Context, mirror, ref, username, password, proxy string) (string, error) {
 		tried = append(tried, mirror)
 		if mirror == "https://mirror.example.com" {
 			return "sha256:oldoldoldold", nil
@@ -501,7 +501,7 @@ func TestCheckOneMirrorFallback(t *testing.T) {
 
 	// 首站第一次失败、重试成功 -> 不再试后面的站
 	tried = nil
-	mirrorDigest = func(ctx context.Context, mirror, ref, username, password string) (string, error) {
+	mirrorDigest = func(ctx context.Context, mirror, ref, username, password, proxy string) (string, error) {
 		tried = append(tried, mirror)
 		if len(tried) == 1 {
 			return "", errors.New("第一次抖动")
@@ -514,11 +514,11 @@ func TestCheckOneMirrorFallback(t *testing.T) {
 	}
 
 	// 非 Docker Hub 不走加速站，只直连
-	mirrorDigest = func(ctx context.Context, mirror, ref, username, password string) (string, error) {
+	mirrorDigest = func(ctx context.Context, mirror, ref, username, password, proxy string) (string, error) {
 		t.Error("非 Docker Hub 不应走加速站")
 		return "", errors.New("不应到达")
 	}
-	directDigest = func(ctx context.Context, ref, username, password string) (string, error) {
+	directDigest = func(ctx context.Context, ref, username, password, proxy string) (string, error) {
 		return "sha256:newnewnewnew", nil
 	}
 	got = h.checkOne(context.Background(), "ghcr.io/fish2018/pansou-web:latest")
@@ -557,13 +557,13 @@ func TestFallbackFailureSummary(t *testing.T) {
 	old, oldMirror, oldDelay := directDigest, mirrorDigest, mirrorRetryDelay
 	mirrorRetryDelay = 0
 	defer func() { directDigest, mirrorDigest, mirrorRetryDelay = old, oldMirror, oldDelay }()
-	mirrorDigest = func(ctx context.Context, mirror, ref, username, password string) (string, error) {
+	mirrorDigest = func(ctx context.Context, mirror, ref, username, password, proxy string) (string, error) {
 		if strings.Contains(mirror, "daocloud") {
 			return "", errors.New(`直连仓库失败：Head "https://docker.m.daocloud.io/v2/library/nginx/manifests/latest": net/http: TLS handshake timeout`)
 		}
 		return "", errors.New(`直连仓库取 token 失败：Get "https://docker.1ms.run/token": EOF`)
 	}
-	directDigest = func(ctx context.Context, ref, username, password string) (string, error) {
+	directDigest = func(ctx context.Context, ref, username, password, proxy string) (string, error) {
 		return "", errors.New("context deadline exceeded")
 	}
 	got := h.checkOne(context.Background(), "nginx:latest")
@@ -578,7 +578,7 @@ func TestFallbackFailureSummary(t *testing.T) {
 	}
 
 	// 剩余时间不足：跳过直连官方，不调用 directDigest
-	directDigest = func(ctx context.Context, ref, username, password string) (string, error) {
+	directDigest = func(ctx context.Context, ref, username, password, proxy string) (string, error) {
 		t.Error("剩余时间不足时不应直连官方")
 		return "", errors.New("不应到达")
 	}

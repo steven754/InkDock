@@ -111,7 +111,7 @@ func (h *Handler) apiContainerCreate(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Minute)
 	defer cancel()
 	if req.Pull {
-		if err := h.Docker.PullAuth(ctx, req.Image, h.authFor(req.Image), nil); err != nil {
+		if err := h.pullImage(ctx, req.Image, nil); err != nil {
 			h.logAudit(actorOf(r), "创建容器", req.Name+" "+req.Image, err)
 			writeErr(w, fmt.Errorf("拉取镜像失败：%w", err))
 			return

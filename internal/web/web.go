@@ -43,14 +43,16 @@ type Handler struct {
 	// NASBrowseRoots：NAS 文件浏览器快捷入口（空则探测 /vol1 等）；INK_NAS_ROOTS 可覆盖（测试用）
 	NASBrowseRoots []string
 
-	mu         sync.Mutex
-	registries []registry
-	audit      []auditEntry
-	execs      map[string]*execSession
-	execSeq    int
-	checkMu    sync.Mutex
-	checkJobs  map[string]*checkJob
-	checkSeq   int
+	mu            sync.Mutex
+	registries    []registry
+	proxyCfg      proxyConfig
+	pulledDigests map[string]string
+	audit         []auditEntry
+	execs         map[string]*execSession
+	execSeq       int
+	checkMu       sync.Mutex
+	checkJobs     map[string]*checkJob
+	checkSeq      int
 	// daemon 镜像加速地址缓存（检查兜底用），5 分钟刷新
 	mirrorsMu sync.Mutex
 	mirrors   []string
@@ -78,6 +80,7 @@ func New(dataDir string, dc *docker.Client) (*Handler, error) {
 	if data, err := os.ReadFile(filepath.Join(dataDir, "registries.json")); err == nil {
 		_ = json.Unmarshal(data, &h.registries)
 	}
+	loadProxyState(h)
 	return h, nil
 }
 
@@ -225,6 +228,7 @@ func (h *Handler) Register(mux *http.ServeMux, prefix string) {
 	reg("/api/events", h.apiEvents)
 	reg("/api/audit", h.apiAudit)
 	reg("/api/settings", h.apiSettings)
+	reg("/api/settings/proxy", h.apiProxy)
 	reg("/api/containers/check-updates", h.apiCheckUpdates)
 	reg("/api/containers/upgrade", h.apiContainerUpgrade)
 	reg("/api/containers/upgrade-all", h.apiUpgradeAll)
@@ -757,7 +761,7 @@ func (h *Handler) apiImagePull(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewDecoder(r.Body).Decode(&req)
 	w.Header().Set("Content-Type", "application/x-ndjson; charset=utf-8")
 	fl, _ := w.(http.Flusher)
-	err := h.Docker.PullAuth(r.Context(), req.Ref, h.authFor(req.Ref), &flushWriter{w: w, fl: fl})
+	err := h.pullImage(r.Context(), req.Ref, &flushWriter{w: w, fl: fl})
 	h.logAudit(actorOf(r), "拉取镜像", req.Ref, err)
 	if err != nil {
 		fmt.Fprintf(w, "{\"error\":%q}\n", err.Error())

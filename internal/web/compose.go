@@ -321,7 +321,7 @@ func (h *Handler) apiComposeDeploy(w http.ResponseWriter, r *http.Request) {
 	steps := []string{}
 	for _, svc := range services {
 		if req.Pull {
-			if err := h.Docker.PullAuth(ctx, svc.Image, h.authFor(svc.Image), nil); err != nil {
+			if err := h.pullImage(ctx, svc.Image, nil); err != nil {
 				h.logAudit(actorOf(r), "Compose部署", req.Project+"/"+svc.Name, err)
 				writeErr(w, fmt.Errorf("服务 %s 拉取镜像 %s 失败：%w", svc.Name, svc.Image, err))
 				return

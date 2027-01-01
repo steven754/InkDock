@@ -1278,14 +1278,20 @@ function pgEvents(){
 }
 /* ---- 设置 ---- */
 function pgSettings(){
-  Promise.all([api("/api/settings"),api("/api/registries")]).then(function(res){
-    var d=res[0],regs=res[1];
+  Promise.all([api("/api/settings"),api("/api/registries"),api("/api/settings/proxy")]).then(function(res){
+    var d=res[0],regs=res[1],px=res[2];
     var regRows=regs.map(function(rg){
       return '<div class="row" style="padding:8px 0;border-bottom:1px solid var(--line2)"><b>'+esc(rg.server||"Docker Hub")+"</b>"+
       '<span class="mut">'+esc(rg.username)+'</span><span style="flex:1"></span>'+
       '<button class="btn ghost" onclick="regRemove(\''+esc(rg.server)+"','"+esc(rg.username)+"')\">删除</button></div>";
     }).join("")||'<div class="mut">尚未添加仓库凭据。私有镜像拉取/升级检查需要先添加。</div>';
     document.getElementById("app").innerHTML=phead("设置","当前操作者："+esc(d.actor)+"（经飞牛网关）")+
+    '<div class="card"><h2>代理配置</h2>'+
+    '<label class="row" style="cursor:pointer"><input type="checkbox" id="pxenabled" style="width:20px;height:20px"'+(px.enabled?" checked":"")+'> 启用代理（镜像检查与拉取经代理）</label>'+
+    "<label>代理地址（http / https / socks5，可带用户名密码）</label><input id='pxurl' style='width:100%' placeholder='如 http://192.168.1.10:7891 或 socks5://192.168.1.10:7891' value='"+esc(px.url||"")+"'>"+
+    '<div class="row" style="margin-top:14px"><button class="btn teal" onclick="proxySave()">保存</button>'+
+    '<button class="btn ghost" onclick="proxyTest()">测试连接</button><span class="mut small" id="pxmsg"></span></div>'+
+    '<p class="mut small" style="line-height:1.8">启用后：镜像更新检查经代理直连仓库；拉取由墨舱经代理下载后导入 Docker。关闭则走原镜像加速链。代理密码保存后打码显示，改地址时保留 **** 即不改密码。</p></div>'+
     '<div class="card"><h2>镜像仓库凭据</h2>'+regRows+
     '<div class="f2"><div><label>仓库地址（Docker Hub 留空）</label><input id="rgserver" style="width:100%" placeholder="如 ghcr.io / registry.example.com"></div>'+
     '<div><label>用户名</label><input id="rguser" style="width:100%"></div></div>'+
@@ -1300,6 +1306,15 @@ function pgSettings(){
     "墨舱通过 Docker Socket 管理容器，等同整机最高权限。仅飞牛管理员可经统一网关进入，应用不监听任何 TCP 端口。"+
     "手机上可把本页「添加到主屏幕」全屏使用，功能与电脑一致。</p></div>";
   }).catch(fail);
+}
+function proxySave(){
+  post("/api/settings/proxy",{action:"save",enabled:document.getElementById("pxenabled").checked,url:val("pxurl")})
+  .then(function(){toast("代理配置已保存");render()}).catch(function(e){alert(e.message)});
+}
+function proxyTest(){
+  var m=document.getElementById("pxmsg");m.textContent="测试中…";
+  post("/api/settings/proxy",{action:"test",enabled:document.getElementById("pxenabled").checked,url:val("pxurl")})
+  .then(function(r){m.textContent=r.message}).catch(function(e){m.textContent=e.message});
 }
 function regAdd(){
   post("/api/registries",{action:"add",server:val("rgserver"),username:val("rguser"),password:document.getElementById("rgpw").value})

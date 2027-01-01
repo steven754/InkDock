@@ -109,19 +109,34 @@ func ParseRegistryMirrors(raw []string) []string {
 // Docker Hub 直连在 NAS 上常超时（auth.docker.io TLS 握手超时 / registry-1 EOF），
 // 只作兜底链最后一站，超时缩到 5s 避免拖慢整批检查。
 func DirectDigest(ctx context.Context, ref, username, password string) (string, error) {
+	return DirectDigestProxy(ctx, ref, username, password, "")
+}
+
+// DirectDigestProxy 同 DirectDigest，但经指定代理出网（proxy 为空即直连）。
+// 走代理时 Docker Hub 不再缩短超时：代理通路本就是为绕开直连不通而设。
+func DirectDigestProxy(ctx context.Context, ref, username, password, proxy string) (string, error) {
 	base, repo, tag := parseRegistryRef(ref)
 	timeout := 15 * time.Second
-	if IsDockerHubRef(ref) {
+	if proxy == "" && IsDockerHubRef(ref) {
 		timeout = 5 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	return directDigestAt(ctx, base, repo, tag, username, password)
+	client, err := ProxyHTTPClient(proxy)
+	if err != nil {
+		return "", err
+	}
+	return directDigestAtClient(ctx, client, base, repo, tag, username, password)
 }
 
 // MirrorDigest 经镜像加速站查询 Docker Hub 镜像 tag 的 manifest digest。
 // 加速站走与官方相同的 token+HEAD manifest 流程，返回索引 digest。
 func MirrorDigest(ctx context.Context, mirror, ref, username, password string) (string, error) {
+	return MirrorDigestProxy(ctx, mirror, ref, username, password, "")
+}
+
+// MirrorDigestProxy 同 MirrorDigest，但经指定代理出网。
+func MirrorDigestProxy(ctx context.Context, mirror, ref, username, password, proxy string) (string, error) {
 	base := NormalizeMirrorURL(mirror)
 	if base == "" {
 		return "", fmt.Errorf("镜像加速地址无效：%s", mirror)
@@ -129,11 +144,18 @@ func MirrorDigest(ctx context.Context, mirror, ref, username, password string) (
 	_, repo, tag := parseRegistryRef(ref)
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	return directDigestAt(ctx, base, repo, tag, username, password)
+	client, err := ProxyHTTPClient(proxy)
+	if err != nil {
+		return "", err
+	}
+	return directDigestAtClient(ctx, client, base, repo, tag, username, password)
 }
 
 func directDigestAt(ctx context.Context, base, repo, tag, username, password string) (string, error) {
-	client := &http.Client{}
+	return directDigestAtClient(ctx, &http.Client{}, base, repo, tag, username, password)
+}
+
+func directDigestAtClient(ctx context.Context, client *http.Client, base, repo, tag, username, password string) (string, error) {
 	manifestURL := base + "/v2/" + repo + "/manifests/" + url.PathEscape(tag)
 
 	head := func(token string) (*http.Response, error) {
