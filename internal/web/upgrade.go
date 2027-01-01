@@ -641,57 +641,26 @@ func (h *Handler) apiImageCheckUpdates(w http.ResponseWriter, r *http.Request) {
 
 // ---------- 重建（编辑/升级共用） ----------
 
-// recreateWithConfig 停旧容器→改名备份→按 createCfg 建新→启动（原运行中）→删备份。
-// 任一步失败回滚：删新容器、备份改回原名并按原状态启动。
-func (h *Handler) recreateWithConfig(ctx context.Context, id, name string, createCfg map[string]any, wasRunning bool) (string, error) {
-	backup := name + "-inkdock-backup"
-	_ = h.Docker.ContainerAction(ctx, id, "stop")
-	// 清理可能残留的同名备份
-	_ = h.Docker.ContainerAction(ctx, backup, "remove")
-	if err := h.Docker.RenameContainer(ctx, id, backup); err != nil {
-		if wasRunning {
-			_ = h.Docker.ContainerAction(ctx, id, "start")
-		}
-		return "", fmt.Errorf("备份原容器失败：%w", err)
-	}
-	rollback := func(cause error) (string, error) {
-		_ = h.Docker.RenameContainer(ctx, id, name)
-		if wasRunning {
-			_ = h.Docker.ContainerAction(ctx, id, "start")
-		}
-		return "", fmt.Errorf("已回滚原容器：%w", cause)
-	}
-	newID, err := h.Docker.CreateContainer(ctx, name, createCfg)
-	if err != nil {
-		return rollback(fmt.Errorf("创建新容器失败：%w", err))
-	}
-	if wasRunning {
-		if err := h.Docker.ContainerAction(ctx, newID, "start"); err != nil {
-			_ = h.Docker.ContainerAction(ctx, newID, "remove")
-			return rollback(fmt.Errorf("新容器启动失败：%w", err))
-		}
-	}
-	_ = h.Docker.ContainerAction(ctx, id, "remove")
-	return newID, nil
-}
-
 // buildCreateCfg 从 inspect 提取可复用的创建配置（保留端口/挂载/环境/网络/重启策略等）。
-func buildCreateCfg(insp map[string]any) (map[string]any, string, bool) {
-	name := strings.TrimPrefix(fmt.Sprint(insp["Name"]), "/")
+func buildCreateCfg(insp map[string]any, binds []string) (*rebuildPlan, error) {
+	id, _ := insp["Id"].(string)
+	name, _ := insp["Name"].(string)
+	name = strings.TrimPrefix(name, "/")
+	st, _ := insp["State"].(map[string]any)
+	running, ok := st["Running"].(bool)
+	if id == "" || name == "" || !ok {
+		return nil, fmt.Errorf("未能确认原容器身份和运行状态，取消重建")
+	}
 	cfg, _ := insp["Config"].(map[string]any)
 	host, _ := insp["HostConfig"].(map[string]any)
-	if cfg == nil {
-		cfg = map[string]any{}
-	}
-	if host == nil {
-		host = map[string]any{}
-	}
-	for _, k := range []string{"Hostname", "Domainname", "MacAddress"} {
-		delete(cfg, k)
+	if cfg == nil || host == nil || host["AutoRemove"] == true {
+		return nil, fmt.Errorf("配置不完整或容器已开启自动删除，无法安全重建")
 	}
 	createCfg := map[string]any{}
 	for k, v := range cfg {
-		createCfg[k] = v
+		if k != "Hostname" && k != "Domainname" && k != "MacAddress" {
+			createCfg[k] = v
+		}
 	}
 	createCfg["HostConfig"] = host
 	if netSettings, ok := insp["NetworkSettings"].(map[string]any); ok {
@@ -712,11 +681,11 @@ func buildCreateCfg(insp map[string]any) (map[string]any, string, bool) {
 			createCfg["NetworkingConfig"] = map[string]any{"EndpointsConfig": endpoints}
 		}
 	}
-	wasRunning := false
-	if st, ok := insp["State"].(map[string]any); ok {
-		wasRunning, _ = st["Running"].(bool)
+	volumes, err := preserveVolumes(insp, host, binds)
+	if err != nil {
+		return nil, err
 	}
-	return createCfg, name, wasRunning
+	return &rebuildPlan{id: id, name: name, running: running, config: createCfg, volumes: volumes}, nil
 }
 
 // stripImageDefaults 升级重建时去掉与旧镜像默认配置相同的字段，让新镜像的默认值生效。
@@ -785,9 +754,11 @@ func (h *Handler) upgradeOne(ctx context.Context, id, mode string) (map[string]a
 	if err := json.Unmarshal(raw, &insp); err != nil {
 		return nil, err
 	}
-	createCfg, name, wasRunning := buildCreateCfg(insp)
-	cfg, _ := createCfg["Config"].(map[string]any)
-	_ = cfg
+	plan, err := buildCreateCfg(insp, nil)
+	if err != nil {
+		return nil, err
+	}
+	createCfg := plan.config
 	imageRef := ""
 	if c, ok := insp["Config"].(map[string]any); ok {
 		imageRef, _ = c["Image"].(string)
@@ -827,12 +798,12 @@ func (h *Handler) upgradeOne(ctx context.Context, id, mode string) (map[string]a
 	}
 	stripImageDefaults(createCfg, oldImageCfg)
 	createCfg["Image"] = imageRef
-	newID, err := h.recreateWithConfig(ctx, id, name, createCfg, wasRunning)
+	newID, err := h.recreateWithConfig(ctx, plan)
 	if err != nil {
 		return nil, err
 	}
-	steps = append(steps, "应用完成：容器已重建"+map[bool]string{true: "并已启动", false: "（原容器未运行，保持停止）"}[wasRunning])
-	return map[string]any{"ok": true, "id": newID, "name": name, "image": imageRef, "steps": steps}, nil
+	steps = append(steps, "应用完成：容器已重建"+map[bool]string{true: "并已启动", false: "（原容器未运行，保持停止）"}[plan.running])
+	return map[string]any{"ok": true, "id": newID, "name": plan.name, "image": imageRef, "steps": steps}, nil
 }
 
 func (h *Handler) apiContainerUpgrade(w http.ResponseWriter, r *http.Request) {

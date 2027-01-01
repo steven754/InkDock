@@ -64,7 +64,11 @@ func (m *mockDocker) handler() http.Handler {
 		case path == "/containers/json":
 			j(m.containers)
 		case strings.HasPrefix(path, "/containers/") && strings.HasSuffix(path, "/json"):
-			j(map[string]any{"Id": "aaa111", "Name": "/web", "Image": "sha256:img1img1img1",
+			id := "aaa111"
+			if path == "/containers/new999new999/json" {
+				id = "new999new999"
+			}
+			j(map[string]any{"Id": id, "Name": "/web", "Image": "sha256:img1img1img1",
 				"Config": map[string]any{"Image": "nginx:latest", "Env": []string{"A=1"}, "Cmd": []string{"nginx"}},
 				"HostConfig": map[string]any{"Binds": []string{"/vol1/data:/data"}, "RestartPolicy": map[string]any{"Name": "unless-stopped"},
 					"PortBindings": map[string]any{"80/tcp": []map[string]any{{"HostPort": "8080"}}}},

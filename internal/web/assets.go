@@ -528,7 +528,7 @@ function drawContainers(){
   '<span class="sp"></span>'+
   (counts.imgUpd?'<button class="btn amberlight" onclick="go(\'images\')">镜像有新版，去镜像页拉取</button>':"")+
   (counts.notApp?'<button class="btn upall" onclick="applyAll()">全部应用（'+counts.notApp+"）</button>":"")+"</div>"+
-  (counts.update?'<div class="updbanner"><div><b>'+(counts.imgUpd?counts.imgUpd+" 个镜像有新版本":"")+(counts.imgUpd&&counts.notApp?" · ":"")+(counts.notApp?counts.notApp+" 个容器未应用新镜像":"")+'</b><span>更新分两步、两页分开做：第 1 步在镜像页检查并拉取新镜像；第 2 步回容器页应用新镜像（重建容器，保留原配置，失败自动回滚）</span></div>'+
+  (counts.update?'<div class="updbanner"><div><b>'+(counts.imgUpd?counts.imgUpd+" 个镜像有新版本":"")+(counts.imgUpd&&counts.notApp?" · ":"")+(counts.notApp?counts.notApp+" 个容器未应用新镜像":"")+'</b><span>更新分两步、两页分开做：第 1 步在镜像页检查并拉取新镜像；第 2 步回容器页应用新镜像（重建容器，保留原配置，失败后尝试回滚）</span></div>'+
     (counts.imgUpd?'<button class="btn amber" onclick="go(\'images\')">去镜像页拉取</button>':"")+
     (counts.notApp?'<button class="btn" onclick="applyAll()">全部应用</button>':"")+"</div>":"")+
   (shown.length?
@@ -672,7 +672,7 @@ function pullRef(ref,onProg){
 }
 /* 只应用本地最新镜像：按原配置重建容器 */
 function applyOne(id,name,noConfirm){
-  if(!noConfirm)return confirmDlg("应用新镜像到容器「"+name+"」？","镜像已是本地最新，将按原配置重建容器（端口/挂载/环境变量/网络/重启策略保留）。\n重建期间容器会短暂停止；失败自动回滚原容器。","应用新镜像").then(function(ok){return ok?applyOne(id,name,true):false});
+  if(!noConfirm)return confirmDlg("应用新镜像到容器「"+name+"」？","镜像已是本地最新，将按原配置重建容器（端口/挂载/环境变量/网络/重启策略保留）。\n重建期间容器会短暂停止；失败后尝试恢复原容器。","应用新镜像").then(function(ok){return ok?applyOne(id,name,true):false});
   toast("正在应用新镜像：重建容器「"+name+"」…");
   setUpg(id,{phase:"apply",pct:100});
   return post("/api/containers/apply-image",{id:id,name:name}).then(function(){
@@ -684,7 +684,7 @@ function batchAction(ids,fn,label){
   (function next(){
     if(done>=ids.length){
       toast(label+"完成：成功 "+(ids.length-failed.length)+"，失败 "+failed.length);
-      if(failed.length)alert("以下失败（已回滚）：\n"+failed.join("\n"));
+      if(failed.length)alert("以下操作失败，请查看各容器的错误和恢复状态：\n"+failed.join("\n"));
       nav();render();return;
     }
     var id=ids[done],c=contCache.filter(function(x){return x.Id===id})[0];
@@ -695,7 +695,7 @@ function batchAction(ids,fn,label){
 function applyAll(){
   var ids=contCache.filter(function(c){return contState(c).notApplied}).map(function(c){return c.Id});
   if(!ids.length)return;
-  confirmDlg("全部应用新镜像到 "+ids.length+" 个容器？","镜像已是本地最新，逐个按原配置重建；每个容器重建时短暂停止；单个失败自动回滚并继续下一个。","全部应用").then(function(ok){
+  confirmDlg("全部应用新镜像到 "+ids.length+" 个容器？","镜像已是本地最新，逐个按原配置重建；每个容器重建时短暂停止；单个失败后尝试回滚并继续下一个。","全部应用").then(function(ok){
     if(ok)batchAction(ids,function(id,c){return applyOne(id,c?c.name:"",true)},"全部应用");
   });
 }
@@ -818,7 +818,7 @@ function detailEdit(){
     var ports=Object.keys(host.PortBindings||{}).map(function(k){
       var v=host.PortBindings[k][0];return (v.HostPort?v.HostPort+":":"")+k.replace("/tcp","")+(k.indexOf("/udp")>0?"/udp":"")}).join("\n");
     document.getElementById("detailbody").innerHTML='<div class="card">'+
-    '<p class="mut" style="margin-top:0">修改后保留其余原配置重建（先改名备份，失败自动回滚）。每行一条。</p>'+
+    '<p class="mut" style="margin-top:0">修改后保留其余原配置重建（先改名备份，失败后尝试回滚）。每行一条。</p>'+
     "<label>端口映射（宿主:容器，如 8080:80）</label><textarea id='edports' rows='3'>"+esc(ports)+"</textarea>"+
     "<label>挂载（宿主路径:容器路径[:ro]）</label><textarea id='edvols' rows='3'>"+esc((host.Binds||[]).join("\n"))+"</textarea>"+
     "<label>环境变量（KEY=value）</label><textarea id='edenv' rows='5'>"+esc((cfg.Env||[]).join("\n"))+"</textarea>"+
@@ -828,7 +828,7 @@ function detailEdit(){
   }).catch(function(e){document.getElementById("detailbody").innerHTML='<div class="err">'+esc(e.message)+"</div>"});
 }
 function doRecreate(){
-  if(!confirm("确定按新配置重建容器？原容器先改名备份，成功后删除，失败自动回滚。"))return;
+  if(!confirm("确定按新配置重建容器？原容器先改名备份，成功后删除，失败后尝试回滚。"))return;
   post("/api/containers/recreate",{id:detail,ports:lines("edports"),volumes:lines("edvols"),env:lines("edenv"),restart:document.getElementById("edrestart").value})
   .then(function(){toast("重建完成");closeExpand();render()}).catch(function(e){alert(e.message)});
 }

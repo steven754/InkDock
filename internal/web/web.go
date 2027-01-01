@@ -50,6 +50,7 @@ type Handler struct {
 	audit         []auditEntry
 	execs         map[string]*execSession
 	execSeq       int
+	rebuilding    sync.Map // 正在重建的容器 ID
 	checkMu       sync.Mutex
 	checkJobs     map[string]*checkJob
 	checkSeq      int
@@ -496,19 +497,13 @@ func (h *Handler) apiContainerRecreate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	name := strings.TrimPrefix(fmt.Sprint(insp["Name"]), "/")
-	cfg, _ := insp["Config"].(map[string]any)
-	host, _ := insp["HostConfig"].(map[string]any)
-	if cfg == nil {
-		cfg = map[string]any{}
+	plan, err := buildCreateCfg(insp, req.Volumes)
+	if err != nil {
+		writeErr(w, err)
+		return
 	}
-	if host == nil {
-		host = map[string]any{}
-	}
-	// 清理创建时不接受的字段
-	for _, k := range []string{"Hostname", "Domainname", "MacAddress"} {
-		delete(cfg, k)
-	}
+	cfg := plan.config
+	host := cfg["HostConfig"].(map[string]any)
 	if req.Env != nil {
 		env := make([]any, len(req.Env))
 		for i, e := range req.Env {
@@ -544,44 +539,15 @@ func (h *Handler) apiContainerRecreate(w http.ResponseWriter, r *http.Request) {
 		cfg["ExposedPorts"] = exposed
 		host["PortBindings"] = bindings
 	}
-	if req.Volumes != nil {
-		binds := make([]any, 0, len(req.Volumes))
-		for _, v := range req.Volumes {
-			if v = strings.TrimSpace(v); v != "" {
-				binds = append(binds, v)
-			}
-		}
-		host["Binds"] = binds
-	}
 	if req.Restart != "" {
 		host["RestartPolicy"] = map[string]any{"Name": req.Restart}
 	}
-	createCfg := map[string]any{}
-	for k, v := range cfg {
-		createCfg[k] = v
-	}
-	createCfg["HostConfig"] = host
-	// 网络：保留原网络模式的自定义网络连接
-	if netSettings, ok := insp["NetworkSettings"].(map[string]any); ok {
-		if nets, ok := netSettings["Networks"].(map[string]any); ok && len(nets) > 0 {
-			endpoints := map[string]any{}
-			for n := range nets {
-				endpoints[n] = map[string]any{}
-			}
-			createCfg["NetworkingConfig"] = map[string]any{"EndpointsConfig": endpoints}
-		}
-	}
-	wasRunning := false
-	if st, ok := insp["State"].(map[string]any); ok {
-		wasRunning, _ = st["Running"].(bool)
-	}
-	newID, err := h.recreateWithConfig(ctx, req.ID, name, createCfg, wasRunning)
+	newID, err := h.recreateWithConfig(ctx, plan)
+	h.logAudit(actorOf(r), "容器重建", plan.name, err)
 	if err != nil {
-		h.logAudit(actorOf(r), "容器重建", name, err)
-		writeErr(w, fmt.Errorf("重建失败：%w", err))
+		writeErr(w, err)
 		return
 	}
-	h.logAudit(actorOf(r), "容器重建", name, nil)
 	writeJSON(w, map[string]any{"ok": true, "id": newID})
 }
 
